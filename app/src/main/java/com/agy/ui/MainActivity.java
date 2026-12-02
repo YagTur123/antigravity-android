@@ -164,6 +164,7 @@ public class MainActivity extends Activity
         if (fullscreenMode) {
             setFullscreen(true);
         }
+        installImeResizeWorkaround();
 
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
         requestStoragePermissions();
@@ -220,6 +221,7 @@ public class MainActivity extends Activity
     }
 
     private boolean fullscreenMode = true;
+    private int lastImeBottomInset = -1;
     private long lastBackPressMs = 0;
     private static final long BACK_EXIT_WINDOW_MS = 2000L;
 
@@ -257,6 +259,34 @@ public class MainActivity extends Activity
 
     public void toggleFullscreen() {
         setFullscreen(!fullscreenMode);
+    }
+
+    private void installImeResizeWorkaround() {
+        if (rootLayout == null) {
+            return;
+        }
+        rootLayout.getViewTreeObserver().addOnGlobalLayoutListener(
+                new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override
+                    public void onGlobalLayout() {
+                        if (rootLayout == null) {
+                            return;
+                        }
+                        android.graphics.Rect r = new android.graphics.Rect();
+                        rootLayout.getWindowVisibleDisplayFrame(r);
+                        int screenHeight = getWindow().getDecorView().getHeight();
+                        if (screenHeight <= 0) {
+                            return;
+                        }
+                        int keypadHeight = screenHeight - r.bottom;
+                        int bottomPad = (keypadHeight > screenHeight * 0.15) ? Math.max(0, keypadHeight) : 0;
+                        if (bottomPad != lastImeBottomInset) {
+                            lastImeBottomInset = bottomPad;
+                            rootLayout.setPadding(0, 0, 0, bottomPad);
+                            rootLayout.requestLayout();
+                        }
+                    }
+                });
     }
 
     public String getInputEnvironmentJson() {

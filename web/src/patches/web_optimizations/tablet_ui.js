@@ -117,10 +117,6 @@ function installTabletUi(global, doc) {
         'html[data-agy-mode="spen"] [class*="hover:opacity-100"]{opacity:0.84 !important;}' +
         'html[data-agy-mode="touch"] [class*="group-hover:opacity-100"]:active,' +
         'html[data-agy-mode="spen"] [class*="group-hover:opacity-100"]:active{opacity:1 !important;}' +
-        'html[data-agy-mode="touch"] header button,html[data-agy-mode="touch"] nav button,' +
-        'html[data-agy-mode="touch"] aside button,html[data-agy-mode="touch"] [role="toolbar"] button{min-height:36px;min-width:36px;}' +
-        'html[data-agy-mode="spen"] header button,html[data-agy-mode="spen"] nav button,' +
-        'html[data-agy-mode="spen"] aside button,html[data-agy-mode="spen"] [role="toolbar"] button{min-height:32px;min-width:32px;}' +
         'html[data-agy-mode="touch"] pre,html[data-agy-mode="spen"] pre{max-width:100%;overflow-x:auto;}' +
         'html[data-agy-compact="1"] aside,html[data-agy-compact="1"] [data-sidebar]{max-width:85vw !important;}' +
         'html[data-agy-amoled="1"],html[data-agy-amoled="1"] body,html[data-agy-amoled="1"] main,' +
@@ -130,7 +126,8 @@ function installTabletUi(global, doc) {
         'background-color:#000000 !important;border-color:rgba(255,255,255,0.12) !important;}' +
         '.agy-header-transition{transition:transform .18s ease,opacity .18s ease !important;will-change:transform;}' +
         '.agy-header-hidden{transform:translateY(-100%) !important;opacity:0 !important;pointer-events:none !important;}' +
-        '#agy-top-reveal{position:fixed;top:0;left:0;right:0;height:14px;z-index:2147482900;background:transparent;display:none;}' +
+        '#agy-top-reveal{position:fixed;top:0;left:0;right:0;height:14px;z-index:2147482900;background:transparent;display:none;pointer-events:none;}' +
+        '#agy-top-reveal.active{pointer-events:auto;}' +
         'html[data-agy-mode="touch"] #agy-top-reveal,html[data-agy-mode="spen"] #agy-top-reveal{display:block;}' +
         '#agy-mode-toast{position:fixed;top:14px;left:50%;transform:translate(-50%,-16px);z-index:2147483200;padding:6px 14px;border-radius:999px;background:rgba(24,24,27,0.88);color:#f4f4f5;border:1px solid rgba(255,255,255,0.14);font-family:system-ui,-apple-system,sans-serif;font-size:12px;font-weight:600;backdrop-filter:blur(10px);pointer-events:none;opacity:0;transition:opacity .18s ease,transform .18s ease;box-shadow:0 6px 20px rgba(0,0,0,0.32);}' +
         '#agy-mode-toast.show{opacity:1;transform:translate(-50%,0);}';
@@ -154,6 +151,11 @@ function installTabletUi(global, doc) {
     function setHeaderHidden(hidden) {
       var el = findTopHeader();
       headerHidden = Boolean(hidden);
+      var reveal = doc.getElementById('agy-top-reveal');
+      if (reveal) {
+        if (headerHidden) reveal.classList.add('active');
+        else reveal.classList.remove('active');
+      }
       if (!el) return;
       if (headerHidden) el.classList.add('agy-header-hidden');
       else el.classList.remove('agy-header-hidden');
@@ -176,6 +178,7 @@ function installTabletUi(global, doc) {
         if (mode === 'keyboard') return;
         var target = ev.target;
         if (!target || target === doc) return;
+        if (!target.scrollHeight || target.scrollHeight <= target.clientHeight + 80) return;
         var st = target.scrollTop;
         if (typeof st !== 'number') return;
         var delta = st - lastScrollTop;

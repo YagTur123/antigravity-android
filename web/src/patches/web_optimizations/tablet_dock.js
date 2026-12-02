@@ -77,7 +77,7 @@ function installTabletDock(global, doc) {
         '.agy-mode-pill.active{background:#4f46e5;border-color:#4f46e5;color:#fff;font-weight:600;}' +
         '.agy-ws-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:999px;background:rgba(79,70,229,0.16);color:inherit;font-size:11px;margin-bottom:8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
         '#agy-ws-pick{padding:8px 12px;border-radius:8px;border:1px solid rgba(128,128,128,0.35);background:transparent;color:inherit;font-size:13px;cursor:pointer;width:100%;margin-top:10px;text-align:center;}' +
-        '#agy-quick-bar{position:fixed;bottom:12px;left:12px;z-index:2147482950;display:none;align-items:center;gap:6px;padding:6px 8px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,0.3);backdrop-filter:blur(10px);font-family:system-ui,-apple-system,sans-serif;}' +
+        '#agy-quick-bar{position:fixed;top:10px;right:56px;z-index:2147482950;display:none;align-items:center;gap:6px;padding:6px 8px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,0.3);backdrop-filter:blur(10px);font-family:system-ui,-apple-system,sans-serif;}' +
         '#agy-quick-bar.open{display:flex;}' +
         '#agy-quick-bar.dark{background:rgba(24,24,27,0.9);color:#f4f4f5;border:1px solid rgba(255,255,255,0.12);}' +
         '#agy-quick-bar.light{background:rgba(255,255,255,0.94);color:#18181b;border:1px solid rgba(0,0,0,0.12);}' +
@@ -276,6 +276,11 @@ function installTabletDock(global, doc) {
         pickBtn.type = 'button';
         pickBtn.textContent = '📁 Android Klasör Seç';
         pickBtn.addEventListener('click', function () {
+          var prevCb = global.__onDirectoryPicked;
+          global.__onDirectoryPicked = function (pickedPath) {
+            global.__onDirectoryPicked = prevCb;
+            handleDockDirectoryPicked(pickedPath);
+          };
           global.Android.openDirectoryPicker();
         });
         modal.appendChild(pickBtn);
@@ -467,7 +472,7 @@ function installTabletDock(global, doc) {
         });
     }
 
-    global.__onDirectoryPicked = function (pickedPath) {
+    function handleDockDirectoryPicked(pickedPath) {
       if (!pickedPath) return;
       var cur = getWorkspaces().filter(function (x) { return x !== pickedPath; });
       cur.unshift(pickedPath);
@@ -480,7 +485,7 @@ function installTabletDock(global, doc) {
       if (global.__agTabletUi && typeof global.__agTabletUi.showToast === 'function') {
         global.__agTabletUi.showToast('Workspace: ' + (pickedPath.split('/').pop() || pickedPath));
       }
-    };
+    }
 
     function initDockAndBar() {
       createDock();

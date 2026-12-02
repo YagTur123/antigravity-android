@@ -31,9 +31,10 @@ public final class WebSettingsFactory {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
-        settings.setSupportZoom(true);
-        settings.setBuiltInZoomControls(true);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
+        settings.setTextZoom(100);
         settings.setSupportMultipleWindows(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
@@ -71,6 +72,6 @@ public final class WebSettingsFactory {
         }
         settings.setUserAgentString(desktop ? DESKTOP_UA : defaultUserAgent);
         settings.setUseWideViewPort(desktop);
-        settings.setLoadWithOverviewMode(desktop);
+        settings.setLoadWithOverviewMode(false);
     }
 }

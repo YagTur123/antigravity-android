@@ -29,8 +29,8 @@ public final class WebViewFactory {
         view.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                    ((WebView) v).requestFocus(View.FOCUS_DOWN);
+                if (event.getAction() == MotionEvent.ACTION_DOWN && !v.hasFocus()) {
+                    v.requestFocus();
                 }
                 return false;
             }

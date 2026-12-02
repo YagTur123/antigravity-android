@@ -1,3 +1,11 @@
+# Antigravity for Android v2.7.1 — Keyboard & UI Bugfix Release
+
+- **Soft Keyboard Resize Fix (Android Bug 5497):** Added `ViewTreeObserver` IME height tracking in `MainActivity` so `adjustResize` works cleanly even in Immersive Fullscreen.
+- **Zero-Pinch & Focus Stability:** Disabled WebView zoom controls, locked `textZoom=100`, disabled `loadWithOverviewMode`, added `user-scalable=no, interactive-widget=resizes-content`, and guarded `requestFocus()` against focus jumps.
+- **Web UI Fixes:** Removed `transform: translateZ(0)` from `gpu.js` (fixed `position: fixed` menu offsets), made `#agy-top-reveal` `pointer-events: none` unless header is hidden, removed button `min-width/min-height` inflation, preserved `window.__onDirectoryPicked` chaining, and moved Quick Slash Bar to `top: 10px; right: 56px`.
+
+---
+
 # Antigravity for Android v2.7.0 — Video Showcase & Full-Fit Tablet Workstation
 
 - **Zero-Zoom Full-Fit UI:** Removed CSS zoom scaling so every panel, button, and toolbar fits cleanly on screen in all 3 modes (`Touch`, `S-Pen`, `Keyboard`).
