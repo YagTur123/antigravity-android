@@ -68,6 +68,7 @@ function installTabletDock(global, doc) {
         '#agy-ws-input{flex:1;padding:8px 10px;border-radius:8px;border:1px solid rgba(128,128,128,0.35);background:transparent;color:inherit;font-size:13px;}' +
         '#agy-ws-add{padding:8px 12px;border-radius:8px;border:none;background:#4f46e5;color:#fff;font-size:13px;cursor:pointer;}' +
         'html[data-agy-mode="touch"] #agy-dock-handle{width:14px;height:68px;}' +
+        'html[data-agy-mode="spen"] #agy-dock-handle{width:10px;height:64px;background:rgba(99,102,241,0.65);}' +
         '#agy-mode-popover{position:fixed;right:52px;top:50%;transform:translateY(-50%);z-index:2147483050;width:240px;padding:12px;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,0.38);display:none;flex-direction:column;gap:10px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;}' +
         '#agy-mode-popover.open{display:flex;}' +
         '#agy-mode-popover.dark{background:#18181b;color:#f4f4f5;border:1px solid #27272a;}' +
@@ -178,12 +179,13 @@ function installTabletDock(global, doc) {
       }
       function scheduleClose() {
         if (closeTimer) clearTimeout(closeTimer);
-        closeTimer = setTimeout(function () { wrap.classList.remove('open'); }, 600);
+        closeTimer = setTimeout(function () { wrap.classList.remove('open'); }, 1400);
       }
 
       wrap.addEventListener('pointerenter', function (e) {
         if (e && (e.pointerType === 'pen' || e.pointerType === 'mouse')) openDock();
       });
+      panel.addEventListener('pointerenter', openDock);
       wrap.addEventListener('pointerleave', scheduleClose);
       handle.addEventListener('click', function (e) {
         e.stopPropagation();
@@ -525,6 +527,12 @@ function installTabletDock(global, doc) {
         modal.appendChild(b);
       }
 
+      addAction('🔄 Termux\'tan Otomatik Aktar (Sohbet + Skill + MCP)', function () {
+        if (global.Android && typeof global.Android.syncFromTermux === 'function') {
+          statusLine.textContent = 'Termux verileri (/storage/emulated/0/AntigravitySync) aktarılıyor...';
+          global.Android.syncFromTermux();
+        }
+      });
       addAction('📁 Klasörden İçe Aktar (PC / Termux)', function () {
         if (global.Android && typeof global.Android.importChatsFromFolder === 'function') {
           statusLine.textContent = 'Klasör seçiliyor...';

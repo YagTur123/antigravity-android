@@ -25,20 +25,50 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Imports and exports Antigravity chat history (conversations/, brain/,
- * annotations/, or standalone .zip/.db/.pb files) to/from the core's
- * standalone data directory.
+ * Imports and exports Antigravity chats (conversations/, brain/, annotations/),
+ * skills, MCP configs, rules, GEMINI.md, MEMORY.md, and settings.json.
  */
 public final class ChatTransferManager {
 
     private static final String TAG = "ChatTransferManager";
-    private static final String[] CHAT_SUBDIRS = {"conversations", "brain", "annotations"};
+    public static final String SHARED_SYNC_DIR = "/storage/emulated/0/AntigravitySync";
+    private static final String[] CORE_SUBDIRS = {
+            "conversations", "brain", "annotations", "mcp", "skills", "rules", "knowledge", "workflows"
+    };
+    private static final String[] AGENT_MIRROR_SUBDIRS = {"skills", "rules"};
+    private static final String[] CORE_FILES = {"settings.json", "mcp_config.json"};
+    private static final String[] GEMINI_ROOT_FILES = {"GEMINI.md", "MEMORY.md"};
 
     private ChatTransferManager() {
     }
 
     public static File getChatRoot(Context context) {
         return new File(context.getFilesDir(), ".gemini/antigravity-app-standalone");
+    }
+
+    public static String autoSyncFromTermuxBridge(Context context) {
+        File syncDir = new File(SHARED_SYNC_DIR);
+        if (!syncDir.isDirectory()) {
+            try {
+                JSONObject res = new JSONObject();
+                res.put("ok", true);
+                res.put("imported", 0);
+                res.put("skipped", 0);
+                res.put("mode", "termux-sync");
+                res.put("missing", true);
+                return res.toString();
+            } catch (Throwable t) {
+                return "{\"ok\":true,\"imported\":0,\"mode\":\"termux-sync\",\"missing\":true}";
+            }
+        }
+        String raw = importFromFolder(context, syncDir);
+        try {
+            JSONObject obj = new JSONObject(raw);
+            obj.put("mode", "termux-sync");
+            return obj.toString();
+        } catch (Throwable t) {
+            return raw;
+        }
     }
 
     public static String importFromFolder(Context context, File srcDir) {
@@ -53,16 +83,40 @@ public final class ChatTransferManager {
             if (!targetRoot.exists()) {
                 targetRoot.mkdirs();
             }
+            File geminiRoot = new File(context.getFilesDir(), ".gemini");
+            File agentsRoot = new File(context.getFilesDir(), ".agents");
             int[] counts = new int[]{0, 0}; // [imported, skipped]
 
-            for (String sub : CHAT_SUBDIRS) {
+            for (String sub : CORE_SUBDIRS) {
                 File subSrc = new File(srcDir, sub);
                 if (subSrc.isDirectory()) {
                     copyDirMerge(subSrc, new File(targetRoot, sub), counts);
                 }
             }
 
-            // Also support picking a conversations/ folder directly containing .db / .pb files.
+            // Mirror skills/ and rules/ into .agents/ as well for global discovery.
+            for (String sub : AGENT_MIRROR_SUBDIRS) {
+                File subSrc = new File(srcDir, sub);
+                if (subSrc.isDirectory()) {
+                    copyDirMerge(subSrc, new File(agentsRoot, sub), new int[]{0, 0});
+                }
+            }
+
+            for (String fname : CORE_FILES) {
+                File f = new File(srcDir, fname);
+                if (f.isFile()) {
+                    copyFileIfNewer(f, new File(targetRoot, fname), counts);
+                }
+            }
+
+            for (String fname : GEMINI_ROOT_FILES) {
+                File f = new File(srcDir, fname);
+                if (f.isFile()) {
+                    copyFileIfNewer(f, new File(geminiRoot, fname), counts);
+                }
+            }
+
+            // Support picking a conversations/ folder directly containing .db / .pb files.
             File[] directFiles = srcDir.listFiles();
             if (directFiles != null) {
                 File convDest = new File(targetRoot, "conversations");
@@ -99,13 +153,15 @@ public final class ChatTransferManager {
             }
             String lower = name.toLowerCase(Locale.US);
             File targetRoot = getChatRoot(context);
+            File geminiRoot = new File(context.getFilesDir(), ".gemini");
             if (!targetRoot.exists()) {
                 targetRoot.mkdirs();
             }
             int[] counts = new int[]{0, 0};
 
             if (lower.endsWith(".zip")) {
-                String canonicalRoot = targetRoot.getCanonicalPath() + File.separator;
+                String canonicalTarget = targetRoot.getCanonicalPath() + File.separator;
+                String canonicalGemini = geminiRoot.getCanonicalPath() + File.separator;
                 try (InputStream raw = context.getContentResolver().openInputStream(uri);
                      ZipInputStream zis = new ZipInputStream(new BufferedInputStream(raw))) {
                     ZipEntry entry;
@@ -122,15 +178,19 @@ public final class ChatTransferManager {
                             continue;
                         }
                         File dest;
-                        if (startsWithChatSubdir(rel)) {
+                        String expectedPrefix = canonicalTarget;
+                        if (startsWithCoreSubdir(rel) || isCoreRootFile(rel)) {
                             dest = new File(targetRoot, rel);
+                        } else if (isGeminiRootFile(rel)) {
+                            dest = new File(geminiRoot, rel);
+                            expectedPrefix = canonicalGemini;
                         } else if (!rel.contains("/") && isChatFile(rel)) {
                             dest = new File(new File(targetRoot, "conversations"), rel);
                         } else {
                             continue;
                         }
                         String canonicalDest = dest.getCanonicalPath();
-                        if (!canonicalDest.startsWith(canonicalRoot)) {
+                        if (!canonicalDest.startsWith(expectedPrefix)) {
                             Log.w(TAG, "Blocked zip-slip entry: " + rel);
                             continue;
                         }
@@ -190,6 +250,7 @@ public final class ChatTransferManager {
         JSONObject res = new JSONObject();
         try {
             File targetRoot = getChatRoot(context);
+            File geminiRoot = new File(context.getFilesDir(), ".gemini");
             File dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
             if (dlDir == null || (!dlDir.exists() && !dlDir.mkdirs())) {
                 dlDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
@@ -205,10 +266,22 @@ public final class ChatTransferManager {
             int[] fileCount = new int[]{0};
 
             try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(outZip)))) {
-                for (String sub : CHAT_SUBDIRS) {
+                for (String sub : CORE_SUBDIRS) {
                     File subDir = new File(targetRoot, sub);
                     if (subDir.isDirectory()) {
                         zipDir(subDir, sub, zos, fileCount);
+                    }
+                }
+                for (String fname : CORE_FILES) {
+                    File f = new File(targetRoot, fname);
+                    if (f.isFile()) {
+                        zipSingleFile(f, fname, zos, fileCount);
+                    }
+                }
+                for (String fname : GEMINI_ROOT_FILES) {
+                    File f = new File(geminiRoot, fname);
+                    if (f.isFile()) {
+                        zipSingleFile(f, fname, zos, fileCount);
                     }
                 }
             }
@@ -224,9 +297,27 @@ public final class ChatTransferManager {
         }
     }
 
-    private static boolean startsWithChatSubdir(String rel) {
-        for (String sub : CHAT_SUBDIRS) {
+    private static boolean startsWithCoreSubdir(String rel) {
+        for (String sub : CORE_SUBDIRS) {
             if (rel.startsWith(sub + "/")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isCoreRootFile(String rel) {
+        for (String f : CORE_FILES) {
+            if (f.equals(rel)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isGeminiRootFile(String rel) {
+        for (String f : GEMINI_ROOT_FILES) {
+            if (f.equals(rel)) {
                 return true;
             }
         }
@@ -261,6 +352,20 @@ public final class ChatTransferManager {
             counts[1]++;
             return;
         }
+        copyRaw(src, dst);
+        counts[0]++;
+    }
+
+    private static void copyFileIfNewer(File src, File dst, int[] counts) throws Exception {
+        if (dst.exists() && dst.lastModified() >= src.lastModified() && dst.length() == src.length()) {
+            counts[1]++;
+            return;
+        }
+        copyRaw(src, dst);
+        counts[0]++;
+    }
+
+    private static void copyRaw(File src, File dst) throws Exception {
         File parent = dst.getParentFile();
         if (parent != null && !parent.exists()) {
             parent.mkdirs();
@@ -273,7 +378,6 @@ public final class ChatTransferManager {
                 out.write(buf, 0, len);
             }
         }
-        counts[0]++;
     }
 
     private static void zipDir(File dir, String base, ZipOutputStream zos, int[] count) throws Exception {
@@ -281,23 +385,27 @@ public final class ChatTransferManager {
         if (files == null) {
             return;
         }
-        byte[] buf = new byte[16384];
         for (File f : files) {
             String entryName = base + "/" + f.getName();
             if (f.isDirectory()) {
                 zipDir(f, entryName, zos, count);
             } else if (f.isFile()) {
-                zos.putNextEntry(new ZipEntry(entryName));
-                try (InputStream in = new BufferedInputStream(new FileInputStream(f))) {
-                    int len;
-                    while ((len = in.read(buf)) > 0) {
-                        zos.write(buf, 0, len);
-                    }
-                }
-                zos.closeEntry();
-                count[0]++;
+                zipSingleFile(f, entryName, zos, count);
             }
         }
+    }
+
+    private static void zipSingleFile(File f, String entryName, ZipOutputStream zos, int[] count) throws Exception {
+        byte[] buf = new byte[16384];
+        zos.putNextEntry(new ZipEntry(entryName));
+        try (InputStream in = new BufferedInputStream(new FileInputStream(f))) {
+            int len;
+            while ((len = in.read(buf)) > 0) {
+                zos.write(buf, 0, len);
+            }
+        }
+        zos.closeEntry();
+        count[0]++;
     }
 
     private static String resolveDisplayName(ContentResolver cr, Uri uri) {

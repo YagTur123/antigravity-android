@@ -125,6 +125,13 @@ public final class UiBridge {
         }
     }
 
+    public void syncFromTermux() {
+        final MainActivity host = this.activityRef != null ? this.activityRef.get() : null;
+        if (host != null) {
+            host.syncFromTermuxShared();
+        }
+    }
+
     public void notifyTaskComplete(String title, String body) {
         final MainActivity host = this.activityRef != null ? this.activityRef.get() : null;
         if (host != null) {

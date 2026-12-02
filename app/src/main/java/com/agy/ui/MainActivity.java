@@ -169,6 +169,7 @@ public class MainActivity extends Activity
 
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
         requestStoragePermissions();
+        runStartupTermuxAutoSync();
 
         startCoreService();
     }
@@ -629,6 +630,32 @@ public class MainActivity extends Activity
         splash.showLoading();
         CoreServiceLauncher.stop(this);
         handler.postDelayed(this::startCoreService, 500);
+    }
+
+    private void runStartupTermuxAutoSync() {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String json = com.agy.util.ChatTransferManager.autoSyncFromTermuxBridge(MainActivity.this);
+                Log.i(TAG, "startup termux auto-sync: " + json);
+                if (appLoaded && json.contains("\"imported\":") && !json.contains("\"imported\":0")) {
+                    handler.post(MainActivity.this::restartCoreSoft);
+                }
+            }
+        }).start();
+    }
+
+    public void syncFromTermuxShared() {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String json = com.agy.util.ChatTransferManager.autoSyncFromTermuxBridge(MainActivity.this);
+                deliverChatTransferResult(json);
+                if (json.contains("\"imported\":") && !json.contains("\"imported\":0")) {
+                    handler.postDelayed(MainActivity.this::restartCoreSoft, 700);
+                }
+            }
+        }).start();
     }
 
     public void launchDirectoryPicker() {

@@ -38,6 +38,12 @@ public final class WebViewFactory {
 
         WebSettingsFactory.configure(view);
 
+        // Prevent Samsung/Android Stylus Handwriting hijack over WebView inputs/buttons.
+        try {
+            java.lang.reflect.Method m = View.class.getMethod("setAutoHandwritingEnabled", boolean.class);
+            m.invoke(view, false);
+        } catch (Throwable ignored) {}
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT && BuildConfig.DEBUG) {
             WebView.setWebContentsDebuggingEnabled(true);
         }

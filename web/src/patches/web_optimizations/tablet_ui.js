@@ -19,6 +19,8 @@ function installTabletUi(global, doc) {
     };
 
     var lastPointerType = 'touch';
+    var lastPenOrTouchMs = 0;
+    var lastMoveCheckMs = 0;
     var modeOverride = 'auto';
     var autoHideHeader = true;
     var amoledMode = false;
@@ -118,6 +120,7 @@ function installTabletUi(global, doc) {
         'html[data-agy-mode="touch"] [class*="group-hover:opacity-100"]:active,' +
         'html[data-agy-mode="spen"] [class*="group-hover:opacity-100"]:active{opacity:1 !important;}' +
         'html[data-agy-mode="touch"] pre,html[data-agy-mode="spen"] pre{max-width:100%;overflow-x:auto;}' +
+        'html[data-agy-mode="spen"] button,html[data-agy-mode="spen"] [role="button"]{-webkit-user-select:none;user-select:none;}' +
         'html[data-agy-compact="1"] aside,html[data-agy-compact="1"] [data-sidebar]{max-width:85vw !important;}' +
         'html[data-agy-amoled="1"],html[data-agy-amoled="1"] body,html[data-agy-amoled="1"] main,' +
         'html[data-agy-amoled="1"] aside,html[data-agy-amoled="1"] header,html[data-agy-amoled="1"] nav,' +
@@ -291,11 +294,33 @@ function installTabletUi(global, doc) {
       installScrollAutoHide();
     }
 
-    doc.addEventListener('pointerdown', function (e) {
-      if (e && e.pointerType && e.pointerType !== lastPointerType) {
-        lastPointerType = e.pointerType;
-        if (modeOverride === 'auto') applyState();
+    function handlePointerSignal(e) {
+      if (!e || !e.pointerType) return;
+      var pt = e.pointerType;
+      var now = Date.now();
+      if (pt === 'pen' || pt === 'touch') {
+        lastPenOrTouchMs = now;
+        if (pt !== lastPointerType) {
+          lastPointerType = pt;
+          if (modeOverride === 'auto') applyState();
+        }
+      } else if (pt === 'mouse') {
+        // Ignore Chromium compatibility mouse events fired right after S-Pen/touch.
+        if (now - lastPenOrTouchMs < 1500) return;
+        if (pt !== lastPointerType) {
+          lastPointerType = pt;
+          if (modeOverride === 'auto') applyState();
+        }
       }
+    }
+
+    doc.addEventListener('pointerdown', handlePointerSignal, { capture: true, passive: true });
+    doc.addEventListener('pointermove', function (e) {
+      if (!e || e.pointerType !== 'pen') return;
+      var now = Date.now();
+      if (now - lastMoveCheckMs < 250) return;
+      lastMoveCheckMs = now;
+      handlePointerSignal(e);
     }, { capture: true, passive: true });
 
     global.addEventListener('resize', applyState, { passive: true });

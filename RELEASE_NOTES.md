@@ -1,3 +1,10 @@
+# Antigravity for Android v2.8.1 — Auto Termux Sync, Skills/MCPs & S-Pen Fix
+
+- **Auto Termux Sync (`/storage/emulated/0/AntigravitySync`):** Automatically imports chats, `skills/`, `mcp/`, `rules/`, `GEMINI.md`, `MEMORY.md`, and `settings.json` from Termux on startup and via 1-tap button in **Eski Sohbetler & Yedek**.
+- **S-Pen Mode Fix:** Disabled Android/One UI stylus handwriting hijack on WebView (`setAutoHandwritingEnabled(false)`), ignored synthetic `mouse` events after `pen`/`touch` (preventing S-Pen from flipping to Keyboard mode), added Air View `pointermove` detection, and stabilized S-Pen dock hover.
+
+---
+
 # Antigravity for Android v2.8.0 — Old Chat Import/Export & Background Notifications
 
 - **Import Old Chats & Export Backup (`ChatTransferManager`):** Import Antigravity chats (`conversations/`, `brain/`, `annotations/`) from a PC/Termux folder (`ACTION_OPEN_DOCUMENT_TREE`) or `.zip`/`.db`/`.pb` files (`ACTION_OPEN_DOCUMENT`, zip-slip protected), or export all chats to `Downloads/antigravity-chats-*.zip`. Automatically refreshes core on import.

@@ -134,6 +134,11 @@ public final class AndroidBridge {
     }
 
     @JavascriptInterface
+    public void syncFromTermux() {
+        ui.syncFromTermux();
+    }
+
+    @JavascriptInterface
     public void notifyTaskComplete(String title, String body) {
         ui.notifyTaskComplete(title, body);
     }
