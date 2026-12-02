@@ -91,4 +91,5 @@ def patch_main(file_path):
 if __name__ == "__main__":
     path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "main.js")
     if not patch_main(path):
-        sys.exit(1)
+        print("[web-patch] Skipping inline Desktop Mode toggle (handled by native DesktopModePrefs & tablet_dock.js)")
+    sys.exit(0)

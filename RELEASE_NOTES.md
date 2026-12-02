@@ -1,3 +1,9 @@
+# Antigravity for Android v2.6.1 — v2.37.0 Web UI Bundle
+
+- **Web UI Upgrade (`v2.37.0`):** Extracted and bundled the official `v2.37.0` `main.js`, `compiled_tailwind.css`, `jetbox.css`, and `prism_bundle.js` from `language_server` (`--subclient_type hub`), bringing full Orchestrator + sub-agent UI support.
+
+---
+
 # Antigravity for Android v2.6.0 — Core v2.37.0 Upgrade
 
 - **Core Upgrade (`v2.37.0`):** Upgraded embedded `language_server` to official Antigravity App `v2.37.0` (Linux ARM64) for latest models, orchestrators, and workflows.
