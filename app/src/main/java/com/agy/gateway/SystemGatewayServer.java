@@ -34,7 +34,7 @@ public final class SystemGatewayServer {
     private int port;
     private final GatewayDispatcher dispatcher;
     private final LogRingBuffer logBuffer;
-    private final ExecutorService executor = Executors.newFixedThreadPool(4);
+    private final ExecutorService executor = Executors.newCachedThreadPool();
 
     private volatile boolean running = false;
     private ServerSocket serverSocket;
@@ -107,6 +107,90 @@ public final class SystemGatewayServer {
         Log.i(TAG, "System Gateway stopped.");
     }
 
+    private void handleConnect(Socket client, InputStream clientIn, OutputStream clientOut, String authority) {
+        String host = authority;
+        int targetPort = 443;
+        if (authority.startsWith("[")) {
+            int end = authority.indexOf(']');
+            if (end > 0) {
+                host = authority.substring(1, end);
+                if (end + 2 < authority.length() && authority.charAt(end + 1) == ':') {
+                    try { targetPort = Integer.parseInt(authority.substring(end + 2)); } catch (NumberFormatException ignored) {}
+                }
+            }
+        } else {
+            int colon = authority.lastIndexOf(':');
+            if (colon > 0) {
+                host = authority.substring(0, colon);
+                try { targetPort = Integer.parseInt(authority.substring(colon + 1)); } catch (NumberFormatException ignored) {}
+            }
+        }
+
+        Socket remote = null;
+        try {
+            InetAddress[] addrs = InetAddress.getAllByName(host);
+            java.util.List<InetAddress> ordered = new java.util.ArrayList<>(addrs.length);
+            for (InetAddress a : addrs) {
+                if (a instanceof java.net.Inet4Address) ordered.add(a);
+            }
+            for (InetAddress a : addrs) {
+                if (!(a instanceof java.net.Inet4Address)) ordered.add(a);
+            }
+            IOException lastErr = null;
+            for (InetAddress addr : ordered) {
+                Socket candidate = new Socket();
+                try {
+                    candidate.connect(new InetSocketAddress(addr, targetPort), 8000);
+                    remote = candidate;
+                    break;
+                } catch (IOException e) {
+                    lastErr = e;
+                    try { candidate.close(); } catch (IOException ignored) {}
+                }
+            }
+            if (remote == null) {
+                Log.w(TAG, "CONNECT failed for " + authority + (lastErr != null ? ": " + lastErr.getMessage() : ""));
+                clientOut.write("HTTP/1.1 502 Bad Gateway\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                clientOut.flush();
+                return;
+            }
+            client.setSoTimeout(0);
+            remote.setSoTimeout(0);
+            clientOut.write("HTTP/1.1 200 Connection Established\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            clientOut.flush();
+
+            final Socket finalRemote = remote;
+            final InputStream remoteIn = finalRemote.getInputStream();
+            final OutputStream remoteOut = finalRemote.getOutputStream();
+            executor.submit(() -> {
+                try {
+                    relayStream(remoteIn, clientOut);
+                } finally {
+                    try { finalRemote.close(); } catch (IOException ignored) {}
+                    try { client.close(); } catch (IOException ignored) {}
+                }
+            });
+            relayStream(clientIn, remoteOut);
+        } catch (Exception e) {
+            Log.w(TAG, "CONNECT error for " + authority + ": " + e.getMessage());
+        } finally {
+            if (remote != null) {
+                try { remote.close(); } catch (IOException ignored) {}
+            }
+        }
+    }
+
+    private static void relayStream(InputStream in, OutputStream out) {
+        byte[] buf = new byte[16384];
+        try {
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+                out.flush();
+            }
+        } catch (IOException ignored) {}
+    }
+
     private void handleClient(Socket client) {
         try (Socket sock = client;
              java.io.InputStream in = sock.getInputStream();
@@ -118,6 +202,14 @@ public final class SystemGatewayServer {
             if (reqLine == null) return;
 
             String[] parts = reqLine.split(" ");
+            if (parts.length >= 2 && "CONNECT".equalsIgnoreCase(parts[0])) {
+                String hdr;
+                while ((hdr = readHeaderLine(in)) != null && !hdr.isEmpty()) {
+                    // Drain CONNECT request headers
+                }
+                handleConnect(sock, in, out, parts[1]);
+                return;
+            }
             if (parts.length < 2) return;
             String method = parts[0].toUpperCase();
             String path = parts[1];

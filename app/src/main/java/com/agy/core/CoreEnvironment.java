@@ -58,6 +58,13 @@ public final class CoreEnvironment {
         String godebug = env.get("GODEBUG");
         env.put("GODEBUG", godebug == null || godebug.isEmpty()
                 ? "netdns=go" : godebug + ",netdns=go");
+        // Route outbound HTTPS through SystemGatewayServer's IPv4-first CONNECT tunnel
+        // so IPv4-only VPNs do not fail on IPv6 "no route to host".
+        String proxyUrl = "http://127.0.0.1:" + com.agy.BuildConfig.GATEWAY_PORT;
+        env.put("HTTPS_PROXY", proxyUrl);
+        env.put("https_proxy", proxyUrl);
+        env.put("NO_PROXY", "127.0.0.1,localhost,::1");
+        env.put("no_proxy", "127.0.0.1,localhost,::1");
         // Emits "ANTIGRAVITY_OPEN_URL: <url>" directly to stdout from language_server
         // so OpenUrlWatcher captures the auth URL and opens the external browser reliably.
         env.put("ANTIGRAVITY_VSCODE_HOST", "1");

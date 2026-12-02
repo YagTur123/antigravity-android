@@ -1,3 +1,9 @@
+# Antigravity for Android v2.5.2 — IPv4-First HTTPS Proxy Tunnel
+
+- **IPv6 `no route to host` Fix:** Added an IPv4-first HTTP `CONNECT` tunnel in `SystemGatewayServer` (`127.0.0.1:45160`) and routed `language_server` outbound HTTPS through `HTTPS_PROXY`, resolving `connect: no route to host` on IPv4-only VPN tunnels.
+
+---
+
 # Antigravity for Android v2.5.1 — VPN DNS Fix
 
 - **VPN & Fallback DNS Fix:** `DnsCollector` now detects `TRANSPORT_VPN` and prioritizes `1.1.1.1` / `8.8.8.8` before ISP DNS servers, and always appends public fallback DNS servers. `NetworkConfigWriter` drops `rotate` so the prioritized nameserver is tried first, preventing `oauth2.googleapis.com` DNS `i/o timeout` over VPN tunnels.
