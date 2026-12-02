@@ -65,7 +65,16 @@ function installTabletDock(global, doc) {
         '.agy-ws-row:hover{background:rgba(128,128,128,0.16);}' +
         '#agy-ws-input-row{display:flex;gap:6px;margin-top:12px;}' +
         '#agy-ws-input{flex:1;padding:8px 10px;border-radius:8px;border:1px solid rgba(128,128,128,0.35);background:transparent;color:inherit;font-size:13px;}' +
-        '#agy-ws-add{padding:8px 12px;border-radius:8px;border:none;background:#4f46e5;color:#fff;font-size:13px;cursor:pointer;}';
+        '#agy-ws-add{padding:8px 12px;border-radius:8px;border:none;background:#4f46e5;color:#fff;font-size:13px;cursor:pointer;}' +
+        'html[data-agy-mode="touch"] #agy-dock-handle{width:14px;height:68px;}' +
+        '#agy-mode-popover{position:fixed;right:52px;top:50%;transform:translateY(-50%);z-index:2147483050;width:240px;padding:12px;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,0.38);display:none;flex-direction:column;gap:10px;font-family:system-ui,-apple-system,sans-serif;font-size:12px;}' +
+        '#agy-mode-popover.open{display:flex;}' +
+        '#agy-mode-popover.dark{background:#18181b;color:#f4f4f5;border:1px solid #27272a;}' +
+        '#agy-mode-popover.light{background:#ffffff;color:#18181b;border:1px solid #e4e4e7;}' +
+        '.agy-mode-pills{display:grid;grid-template-columns:1fr 1fr;gap:6px;}' +
+        '.agy-mode-pill{padding:6px 8px;border-radius:8px;border:1px solid rgba(128,128,128,0.3);background:transparent;color:inherit;cursor:pointer;font-size:12px;}' +
+        '.agy-mode-pill.active{background:#4f46e5;border-color:#4f46e5;color:#fff;font-weight:600;}' +
+        '.agy-ws-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:999px;background:rgba(79,70,229,0.16);color:inherit;font-size:11px;margin-bottom:8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}';
       (doc.head || doc.documentElement).appendChild(style);
     }
 
@@ -103,6 +112,8 @@ function installTabletDock(global, doc) {
 
       // Workspace Switcher
       addBtn('Workspaces (Ctrl+Shift+W)', '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>', toggleWorkspaceModal);
+      // Input Mode & Scale
+      addBtn('Mod & Ölçek (Parmak / S-Pen / Klavye)', '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10"/><path d="M9 16v4"/><path d="M15 16v4"/>', toggleModePopover);
       // Terminal Toggle (Ctrl+`)
       addBtn('Toggle Terminal (Ctrl+`)', '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>', function () {
         try {
@@ -195,9 +206,17 @@ function installTabletDock(global, doc) {
       modal.className = dark ? 'dark' : 'light';
 
       var title = doc.createElement('div');
-      title.style.cssText = 'font-weight:600;font-size:15px;margin-bottom:8px;';
+      title.style.cssText = 'font-weight:600;font-size:15px;margin-bottom:6px;';
       title.textContent = 'Workspace Switcher';
       modal.appendChild(title);
+
+      var curRoot = (global.__APP_CONFIG__ && global.__APP_CONFIG__.workspaceRoot) || list[0] || '';
+      if (curRoot) {
+        var chip = doc.createElement('div');
+        chip.className = 'agy-ws-chip';
+        chip.textContent = 'Aktif: ' + (curRoot.split('/').pop() || curRoot);
+        modal.appendChild(chip);
+      }
 
       list.forEach(function (path) {
         var row = doc.createElement('div');
@@ -244,6 +263,77 @@ function installTabletDock(global, doc) {
       backdrop.classList.toggle('open');
     }
 
+    function renderModePopover() {
+      var pop = doc.getElementById('agy-mode-popover');
+      if (!pop) {
+        pop = doc.createElement('div');
+        pop.id = 'agy-mode-popover';
+        (doc.body || doc.documentElement).appendChild(pop);
+      }
+      var ui = global.__agTabletUi;
+      var st = ui ? ui.getState() : { mode: 'touch', override: 'auto', scale: 118, autoHideHeader: true };
+      pop.className = (pop.classList.contains('open') ? 'open ' : '') + (isDark() ? 'dark' : 'light');
+      pop.innerHTML = '';
+
+      var hdr = doc.createElement('div');
+      hdr.style.cssText = 'font-weight:600;font-size:13px;';
+      hdr.textContent = 'Giriş Modu (' + st.mode.toUpperCase() + ')';
+      pop.appendChild(hdr);
+
+      var pills = doc.createElement('div');
+      pills.className = 'agy-mode-pills';
+      [['auto', 'Otomatik'], ['touch', 'Parmak'], ['spen', 'S-Pen'], ['keyboard', 'Klavye']].forEach(function (item) {
+        var btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'agy-mode-pill' + (st.override === item[0] ? ' active' : '');
+        btn.textContent = item[1];
+        btn.addEventListener('click', function () {
+          if (ui) ui.setModeOverride(item[0]);
+          renderModePopover();
+        });
+        pills.appendChild(btn);
+      });
+      pop.appendChild(pills);
+
+      var zoomRow = doc.createElement('label');
+      zoomRow.style.cssText = 'display:flex;flex-direction:column;gap:4px;';
+      var zoomLbl = doc.createElement('span');
+      zoomLbl.textContent = 'Ölçek (' + st.mode + '): %' + st.scale;
+      var slider = doc.createElement('input');
+      slider.type = 'range';
+      slider.min = '85';
+      slider.max = '140';
+      slider.value = String(st.scale);
+      slider.addEventListener('input', function () {
+        zoomLbl.textContent = 'Ölçek (' + st.mode + '): %' + slider.value;
+        if (ui) ui.setScale(st.mode, slider.value);
+      });
+      zoomRow.appendChild(zoomLbl);
+      zoomRow.appendChild(slider);
+      pop.appendChild(zoomRow);
+
+      var ahRow = doc.createElement('label');
+      ahRow.style.cssText = 'display:flex;align-items:center;gap:8px;cursor:pointer;';
+      var cb = doc.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = st.autoHideHeader;
+      cb.addEventListener('change', function () {
+        if (ui) ui.setAutoHideHeader(cb.checked);
+      });
+      var ahTxt = doc.createElement('span');
+      ahTxt.textContent = 'Üst çubuğu kaydırınca gizle';
+      ahRow.appendChild(cb);
+      ahRow.appendChild(ahTxt);
+      pop.appendChild(ahRow);
+
+      return pop;
+    }
+
+    function toggleModePopover() {
+      var pop = renderModePopover();
+      pop.classList.toggle('open');
+    }
+
     if (doc.readyState === 'loading') {
       doc.addEventListener('DOMContentLoaded', createDock, { once: true });
     } else {
@@ -252,7 +342,8 @@ function installTabletDock(global, doc) {
 
     global.__agTabletDock = {
       toggleDock: toggleDock,
-      toggleWorkspaceModal: toggleWorkspaceModal
+      toggleWorkspaceModal: toggleWorkspaceModal,
+      toggleModePopover: toggleModePopover
     };
   } catch (e) {}
 }

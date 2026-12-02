@@ -161,6 +161,10 @@ public class MainActivity extends Activity
 
         splash.installExitAnimation(this);
 
+        if (fullscreenMode) {
+            setFullscreen(true);
+        }
+
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
         requestStoragePermissions();
 
@@ -215,7 +219,9 @@ public class MainActivity extends Activity
         splash.dismiss();
     }
 
-    private boolean fullscreenMode = false;
+    private boolean fullscreenMode = true;
+    private long lastBackPressMs = 0;
+    private static final long BACK_EXIT_WINDOW_MS = 2000L;
 
     public boolean isDesktopMode() {
         return webViewHost != null ? webViewHost.isDesktopMode() : DesktopModePrefs.isDesktopMode(this);
@@ -251,6 +257,36 @@ public class MainActivity extends Activity
 
     public void toggleFullscreen() {
         setFullscreen(!fullscreenMode);
+    }
+
+    public String getInputEnvironmentJson() {
+        Configuration config = getResources().getConfiguration();
+        boolean dex = (config.uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_DESK;
+        if (!dex) {
+            try {
+                java.lang.reflect.Field f = Configuration.class.getField("semDesktopModeEnabled");
+                if (f.getInt(config) == 1) {
+                    dex = true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        boolean hardKeyboard = config.keyboard != Configuration.KEYBOARD_NOKEYS
+                && config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO;
+        boolean multiWindow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode();
+        int swDp = config.smallestScreenWidthDp;
+        return "{\"dex\":" + dex
+                + ",\"hardKeyboard\":" + hardKeyboard
+                + ",\"multiWindow\":" + multiWindow
+                + ",\"swDp\":" + swDp + "}";
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && fullscreenMode) {
+            setFullscreen(true);
+        }
     }
 
     @Override
@@ -309,6 +345,10 @@ public class MainActivity extends Activity
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         refreshTheme();
+        if (webViewHost != null && webViewHost.getWebView() != null) {
+            webViewHost.getWebView().evaluateJavascript(
+                    "window.__agOnInputEnvChanged && window.__agOnInputEnvChanged();", null);
+        }
     }
 
     @Override
@@ -336,6 +376,9 @@ public class MainActivity extends Activity
             AppLifecycle.resume(webViewHost.getWebView());
         }
         refreshTheme();
+        if (fullscreenMode) {
+            setFullscreen(true);
+        }
         handler.removeCallbacks(pollServer);
         handler.post(pollServer);
     }
@@ -354,8 +397,44 @@ public class MainActivity extends Activity
 
     @Override
     public void onBackPressed() {
-        if (!BackNavigator.handle(webViewHost != null ? webViewHost.getWebView() : null)) {
+        final WebView wv = webViewHost != null ? webViewHost.getWebView() : null;
+        if (wv != null) {
+            wv.evaluateJavascript(
+                    "(function(){try{return !!(window.__agHandleBack&&window.__agHandleBack());}catch(e){return false;}})()",
+                    new ValueCallback<String>() {
+                        @Override
+                        public void onReceiveValue(String value) {
+                            if ("true".equals(value)) {
+                                return;
+                            }
+                            if (BackNavigator.handle(wv)) {
+                                return;
+                            }
+                            long now = System.currentTimeMillis();
+                            if (now - lastBackPressMs < BACK_EXIT_WINDOW_MS) {
+                                finish();
+                            } else {
+                                lastBackPressMs = now;
+                                android.widget.Toast.makeText(
+                                        MainActivity.this,
+                                        "Çıkmak için tekrar geri tuşuna basın",
+                                        android.widget.Toast.LENGTH_SHORT
+                                ).show();
+                            }
+                        }
+                    });
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastBackPressMs < BACK_EXIT_WINDOW_MS) {
             super.onBackPressed();
+        } else {
+            lastBackPressMs = now;
+            android.widget.Toast.makeText(
+                    this,
+                    "Çıkmak için tekrar geri tuşuna basın",
+                    android.widget.Toast.LENGTH_SHORT
+            ).show();
         }
     }
 

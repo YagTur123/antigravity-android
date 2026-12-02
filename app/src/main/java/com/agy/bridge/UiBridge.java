@@ -98,4 +98,9 @@ public final class UiBridge {
             }
         });
     }
+
+    public String getInputEnvironment() {
+        final MainActivity host = this.activityRef != null ? this.activityRef.get() : null;
+        return host != null ? host.getInputEnvironmentJson() : "{}";
+    }
 }

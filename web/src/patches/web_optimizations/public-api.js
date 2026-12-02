@@ -13,10 +13,12 @@ installTaps(doc);
 installViewport(global, doc);
 installGpu(doc);
 installKeyboard(global, doc);
+installTabletUi(global, doc);
 installTabletDock(global, doc);
 
 global.__agWebOptimizations = {
   installed: true,
+  tabletUi: global.__agTabletUi,
   toggleDock: function () {
     if (global.__agTabletDock) global.__agTabletDock.toggleDock();
   },

@@ -113,6 +113,11 @@ public final class AndroidBridge {
         ui.toggleFullscreen();
     }
 
+    @JavascriptInterface
+    public String getInputEnvironment() {
+        return ui.getInputEnvironment();
+    }
+
     // Native-only helpers used while preparing the trusted app document.
     public boolean isEngineReady() {
         return engine.isReady();

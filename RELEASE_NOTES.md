@@ -1,3 +1,11 @@
+# Antigravity for Android v2.6.2 — 3-Mode Tablet UI
+
+- **3-Mode Input Engine (`Touch` / `S-Pen` / `Keyboard`):** Auto-detects pointer type, Samsung DeX, and hardware keyboard; keeps `Keyboard` mode 1:1 PC Antigravity while applying ergonomic scaling (`118%` Touch / `108%` S-Pen), hover-button reveal, and compact split-screen layout on tablet.
+- **Immersive Fullscreen & Auto-Hide Header:** Launches directly in Immersive Sticky Fullscreen (swipe from top for status bar) and auto-hides the top header on downward scroll in Touch/S-Pen modes.
+- **Cascading Back & Mode Popover:** Back gesture/button closes modals → dialogs → soft keyboard → double-back exit; added live Mode & Zoom slider popover + Workspace chip to `tablet_dock.js`.
+
+---
+
 # Antigravity for Android v2.6.1 — v2.37.0 Web UI Bundle
 
 - **Web UI Upgrade (`v2.37.0`):** Extracted and bundled the official `v2.37.0` `main.js`, `compiled_tailwind.css`, `jetbox.css`, and `prism_bundle.js` from `language_server` (`--subclient_type hub`), bringing full Orchestrator + sub-agent UI support.
