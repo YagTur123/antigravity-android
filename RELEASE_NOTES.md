@@ -1,3 +1,10 @@
+# Antigravity for Android v2.6.0 — Core v2.37.0 Upgrade
+
+- **Core Upgrade (`v2.37.0`):** Upgraded embedded `language_server` to official Antigravity App `v2.37.0` (Linux ARM64) for latest models, orchestrators, and workflows.
+- **Patch Compatibility:** Updated `sigill_handler`, `resolv_redirect`, and `crash_suppressor` in `modules/patches/` to support `v2.37.0` ELF layout.
+
+---
+
 # Antigravity for Android v2.5.2 — IPv4-First HTTPS Proxy Tunnel
 
 - **IPv6 `no route to host` Fix:** Added an IPv4-first HTTP `CONNECT` tunnel in `SystemGatewayServer` (`127.0.0.1:45160`) and routed `language_server` outbound HTTPS through `HTTPS_PROXY`, resolving `connect: no route to host` on IPv4-only VPN tunnels.
