@@ -4,6 +4,7 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.util.Log;
 
 import java.net.Inet4Address;
@@ -27,15 +28,24 @@ public final class DnsCollector {
     public static List<String> collectDnsServers(Context context) {
         List<String> ipv4 = new ArrayList<>();
         List<String> ipv6 = new ArrayList<>();
+        boolean vpnActive = false;
         try {
             ConnectivityManager cm =
                     (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
             if (cm != null) {
                 Network active = cm.getActiveNetwork();
                 if (active != null) {
+                    NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+                    if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                        vpnActive = true;
+                    }
                     addDns(ipv4, ipv6, cm.getLinkProperties(active));
                 }
                 for (Network network : cm.getAllNetworks()) {
+                    NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                    if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                        vpnActive = true;
+                    }
                     addDns(ipv4, ipv6, cm.getLinkProperties(network));
                 }
             }
@@ -44,15 +54,30 @@ public final class DnsCollector {
         } catch (Exception e) {
             Log.w(TAG, "DNS discovery failed", e);
         }
-        List<String> servers = new ArrayList<>(ipv4.size() + ipv6.size());
-        servers.addAll(ipv4);
-        servers.addAll(ipv6);
-        if (servers.isEmpty()) {
-            servers.add("1.1.1.1");
-            servers.add("77.88.8.8");
-            servers.add("8.8.8.8");
+        List<String> servers = new ArrayList<>(ipv4.size() + ipv6.size() + 3);
+        if (vpnActive) {
+            // ISP DNS servers are often unreachable over VPN tunnels; prioritize public DNS.
+            addUnique(servers, "1.1.1.1");
+            addUnique(servers, "8.8.8.8");
+        }
+        for (String ip : ipv4) {
+            addUnique(servers, ip);
+        }
+        for (String ip : ipv6) {
+            addUnique(servers, ip);
+        }
+        addUnique(servers, "1.1.1.1");
+        addUnique(servers, "8.8.8.8");
+        if (servers.size() <= 2) {
+            addUnique(servers, "77.88.8.8");
         }
         return servers;
+    }
+
+    private static void addUnique(List<String> list, String ip) {
+        if (ip != null && !ip.isEmpty() && !list.contains(ip)) {
+            list.add(ip);
+        }
     }
 
     private static void addDns(List<String> ipv4, List<String> ipv6, LinkProperties link) {
