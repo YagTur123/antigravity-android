@@ -98,6 +98,21 @@ public final class AndroidBridge {
         ui.setDesktopMode(enabled);
     }
 
+    @JavascriptInterface
+    public boolean isFullscreen() {
+        return ui.isFullscreen();
+    }
+
+    @JavascriptInterface
+    public void setFullscreen(boolean enabled) {
+        ui.setFullscreen(enabled);
+    }
+
+    @JavascriptInterface
+    public void toggleFullscreen() {
+        ui.toggleFullscreen();
+    }
+
     // Native-only helpers used while preparing the trusted app document.
     public boolean isEngineReady() {
         return engine.isReady();

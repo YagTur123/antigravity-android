@@ -67,4 +67,35 @@ public final class UiBridge {
             }
         });
     }
+
+    public boolean isFullscreen() {
+        final MainActivity host = this.activityRef != null ? this.activityRef.get() : null;
+        return host != null && host.isFullscreen();
+    }
+
+    public void setFullscreen(final boolean enabled) {
+        final MainActivity host = this.activityRef != null ? this.activityRef.get() : null;
+        if (host == null) {
+            return;
+        }
+        host.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                host.setFullscreen(enabled);
+            }
+        });
+    }
+
+    public void toggleFullscreen() {
+        final MainActivity host = this.activityRef != null ? this.activityRef.get() : null;
+        if (host == null) {
+            return;
+        }
+        host.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                host.toggleFullscreen();
+            }
+        });
+    }
 }

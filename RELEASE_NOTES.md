@@ -1,3 +1,22 @@
+# Antigravity for Android v2.5.0 — Tablet & DeX Workstation Edition
+
+## Release Packages
+
+| Package | Application ID | Runtime Port | Description |
+| :--- | :--- | :--- | :--- |
+| **`antigravity.apk`** | `com.agy` | 45157 | Standard clean release with original Google account checks. |
+| **`SHA256SUMS.txt`** | — | — | Cryptographic SHA-256 checksums. |
+
+## What's New in v2.5.0
+
+- **Auto Desktop Mode on Tablets:** `DesktopModePrefs` automatically enables Desktop Mode on devices with `smallestScreenWidthDp >= 600` (e.g., Galaxy Tab S9 FE, Samsung DeX) while preserving explicit user toggles.
+- **Hardware Keyboard Shortcuts & Native Fullscreen:** `F11` toggles sticky immersive fullscreen via `AndroidBridge`; `Ctrl+Shift+D` toggles Desktop Mode; `Ctrl+Shift+W` opens the Workspace Switcher; `Ctrl+Shift+S` toggles the quick dock.
+- **S-Pen / Mouse Hover Quick Dock & Workspace Switcher:** Lightweight, theme-aware edge dock inside WebView with instant access to Workspace Switcher, Terminal (`Ctrl+\``), Desktop Mode, Fullscreen, and Reload.
+- **Viewport & Overscroll Polish:** `viewport.js` syncs `--agy-vvh` and `--agy-vvw` on `visualViewport` resize and `orientationchange`; `taps.js` adds `overscroll-behavior: contain`.
+- **Security Hardening:** Dynamic per-session CSRF tokens (`secrets.token_hex(24)` in `start_core.sh`, `crypto.getRandomValues` + `; Secure` cookie flag in `csrf.js`), HTTPS loopback fix in `endpoints.js`, and `SECURITY.md`.
+
+---
+
 # Antigravity for Android v2.4.1
 
 ## Спецификация пакетов релиза

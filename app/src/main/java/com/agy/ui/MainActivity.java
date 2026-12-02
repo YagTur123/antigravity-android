@@ -215,6 +215,8 @@ public class MainActivity extends Activity
         splash.dismiss();
     }
 
+    private boolean fullscreenMode = false;
+
     public boolean isDesktopMode() {
         return webViewHost != null ? webViewHost.isDesktopMode() : DesktopModePrefs.isDesktopMode(this);
     }
@@ -225,6 +227,40 @@ public class MainActivity extends Activity
         } else {
             DesktopModePrefs.setDesktopMode(this, enabled);
         }
+    }
+
+    public boolean isFullscreen() {
+        return fullscreenMode;
+    }
+
+    public void setFullscreen(boolean enabled) {
+        fullscreenMode = enabled;
+        android.view.View decor = getWindow().getDecorView();
+        if (enabled) {
+            decor.setSystemUiVisibility(
+                    android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        } else {
+            decor.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_VISIBLE);
+        }
+    }
+
+    public void toggleFullscreen() {
+        setFullscreen(!fullscreenMode);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN
+                && event.getKeyCode() == android.view.KeyEvent.KEYCODE_F11) {
+            toggleFullscreen();
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override

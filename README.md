@@ -10,16 +10,19 @@
 
   # Antigravity for Android
 
-> [!WARNING]
-> **Проект временно приостановлен на несколько месяцев из-за занятости разработчика.**  
-> *(Project is temporarily on hold for several months due to developer workload).*
+> **Community Continuation** — Actively maintained fork of [`werdio325-png/antigravity-android`](https://github.com/werdio325-png/antigravity-android) (Apache 2.0), focused on **Tablet / Samsung DeX / S-Pen** workstations, security hardening, and modern Android builds.
 
 **Autonomous AI development environment running natively on Android & ARM64.**
 
   [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://android.com)
   [![Arch](https://img.shields.io/badge/ARM64-v8.0--A%2B-blue?style=flat-square)](https://arm.com)
-  [![Release](https://img.shields.io/badge/Version-2.4.1-blueviolet?style=flat-square)](https://github.com/werdio325-png/antigravity-android/releases)
+  [![Release](https://img.shields.io/badge/Version-2.5.0-blueviolet?style=flat-square)](https://github.com/YagTur123/antigravity-android/releases/latest)
+  [![Security](https://img.shields.io/badge/Security-Policy-green?style=flat-square)](SECURITY.md)
   [![License](https://img.shields.io/badge/License-Apache_2.0-orange?style=flat-square)](LICENSE)
+
+  <br/>
+
+  [**Download Latest APK (v2.5.0)**](https://github.com/YagTur123/antigravity-android/releases/latest) &nbsp;&bull;&nbsp; [Release Notes](RELEASE_NOTES.md) &nbsp;&bull;&nbsp; [Security Policy](SECURITY.md)
 
   <br/>
 
@@ -38,6 +41,24 @@
 **Antigravity for Android** brings autonomous agentic coding directly to mobile hardware.
 
 No PRoot, chroot, or virtualization overhead. Antigravity runs **bare-metal inside native Android userspace (Bionic)**, unleashing the full read/write speed of UFS storage and physical CPU cores. Driven by Gemini models, the agent inspects repositories, authors code across multiple files, compiles binaries, and runs tests completely on-device.
+
+---
+
+### What's New in v2.5.0 vs Upstream (v2.4.1)
+
+| Area | Upstream `v2.4.1` | This Fork `v2.5.0` |
+| :--- | :--- | :--- |
+| **Tablet / DeX** | Manual Desktop Mode toggle | Auto Desktop Mode (`sw >= 600dp`) + `orientationchange` viewport sync |
+| **Keyboard & Fullscreen** | None | `F11` immersive fullscreen, `Ctrl+Shift+D/W/S` shortcuts |
+| **S-Pen & Quick Actions** | None | Collapsible hover dock (Workspaces, Terminal, Desktop, Fullscreen) |
+| **Security & CSRF** | Static fallback CSRF tokens | Per-session random CSRF (`secrets` / `crypto.getRandomValues`) + `SECURITY.md` |
+| **CI Releases** | Standard + Region-Bypass APKs | Clean standard `antigravity.apk` + `SHA256SUMS.txt` only |
+
+### Roadmap (`v2.6.0`)
+
+- **In-App Core Updater:** Download and patch newer `language_server` builds without rebuilding the APK.
+- **Lite APK Edition:** ~10 MB installer that fetches runtime assets on first launch.
+- **Termux / Shizuku Bridge:** Seamless sharing of existing Termux Git, SSH keys, and CLI toolchains.
 
 ---
 

@@ -12,5 +12,15 @@ if (!doc) return;
 installTaps(doc);
 installViewport(global, doc);
 installGpu(doc);
+installKeyboard(global, doc);
+installTabletDock(global, doc);
 
-global.__agWebOptimizations = { installed: true };
+global.__agWebOptimizations = {
+  installed: true,
+  toggleDock: function () {
+    if (global.__agTabletDock) global.__agTabletDock.toggleDock();
+  },
+  toggleWorkspaceModal: function () {
+    if (global.__agTabletDock) global.__agTabletDock.toggleWorkspaceModal();
+  }
+};
