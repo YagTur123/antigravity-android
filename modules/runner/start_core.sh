@@ -23,7 +23,7 @@ export TMPDIR="${TMPDIR:-$APP_BASE/cache}"
 
 RT="${1:-$HOME/standalone_runtime}"
 PORT="${2:-45159}"
-CSRF_TOKEN="test-csrf-token-12345"
+CSRF_TOKEN="${CSRF_TOKEN:-$(python3 -c 'import secrets; print(secrets.token_hex(24))')}"
 
 LOADER="$RT/bin/libloader.so"
 [ -f "$LOADER" ] || LOADER="$RT/bin/ld-linux-aarch64.so.1"

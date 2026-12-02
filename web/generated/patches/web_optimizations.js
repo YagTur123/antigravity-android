@@ -9,6 +9,7 @@ function installTaps(doc) {
     var style = doc.createElement('style');
     style.setAttribute('data-agy', 'web-optimizations');
     style.textContent =
+      'html,body{overscroll-behavior:contain;}' +
       'button,a,[role="button"],input,select,textarea{touch-action:manipulation;}';
     (doc.head || doc.documentElement).appendChild(style);
   } catch (e) {}
@@ -20,15 +21,19 @@ function installTaps(doc) {
  */
 function installViewport(global, doc) {
   try {
-    if (global.visualViewport) {
-      global.visualViewport.addEventListener('resize', function () {
-        var vv = global.visualViewport;
-        if (vv && vv.height && doc.documentElement) {
-          doc.documentElement.style.setProperty(
-            '--agy-vvh', Math.round(vv.height) + 'px');
-        }
-      }, { passive: true });
+    function syncViewport() {
+      if (!doc || !doc.documentElement) return;
+      var vv = global.visualViewport;
+      var h = (vv && vv.height) ? vv.height : global.innerHeight;
+      var w = (vv && vv.width) ? vv.width : global.innerWidth;
+      if (h) doc.documentElement.style.setProperty('--agy-vvh', Math.round(h) + 'px');
+      if (w) doc.documentElement.style.setProperty('--agy-vvw', Math.round(w) + 'px');
     }
+    syncViewport();
+    if (global.visualViewport) {
+      global.visualViewport.addEventListener('resize', syncViewport, { passive: true });
+    }
+    global.addEventListener('orientationchange', syncViewport, { passive: true });
   } catch (e) {}
 }
 
