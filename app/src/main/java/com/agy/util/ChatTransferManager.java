@@ -36,7 +36,9 @@ public final class ChatTransferManager {
             "conversations", "brain", "annotations", "mcp", "skills", "rules", "knowledge", "workflows"
     };
     private static final String[] AGENT_MIRROR_SUBDIRS = {"skills", "rules"};
-    private static final String[] CORE_FILES = {"settings.json", "mcp_config.json"};
+    private static final String[] CORE_FILES = {
+            "settings.json", "mcp_config.json", "conversation_summaries.db", "jetbox_summaries_proto.pb"
+    };
     private static final String[] GEMINI_ROOT_FILES = {"GEMINI.md", "MEMORY.md"};
 
     private ChatTransferManager() {
@@ -105,6 +107,10 @@ public final class ChatTransferManager {
             for (String fname : CORE_FILES) {
                 File f = new File(srcDir, fname);
                 if (f.isFile()) {
+                    if ("conversation_summaries.db".equals(fname)) {
+                        new File(targetRoot, "conversation_summaries.db-wal").delete();
+                        new File(targetRoot, "conversation_summaries.db-shm").delete();
+                    }
                     copyFileIfNewer(f, new File(targetRoot, fname), counts);
                 }
             }

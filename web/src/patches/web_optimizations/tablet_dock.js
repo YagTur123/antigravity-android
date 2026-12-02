@@ -48,8 +48,9 @@ function installTabletDock(global, doc) {
       var style = doc.createElement('style');
       style.id = 'agy-tablet-dock-style';
       style.textContent =
-        '#agy-dock-wrap{position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:2147483000;display:flex;align-items:center;font-family:system-ui,-apple-system,sans-serif;}' +
-        '#agy-dock-handle{width:8px;height:56px;border-radius:6px 0 0 6px;background:rgba(128,128,128,0.45);cursor:pointer;transition:width .15s,background .15s;}' +
+        '#agy-dock-wrap{position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:2147483000;display:flex;align-items:center;font-family:system-ui,-apple-system,sans-serif;opacity:0;pointer-events:none;transition:opacity .2s ease;}' +
+        '#agy-dock-wrap.spen-near,#agy-dock-wrap.open{opacity:1;pointer-events:auto;}' +
+        '#agy-dock-handle{width:12px;height:68px;border-radius:8px 0 0 8px;background:rgba(99,102,241,0.65);cursor:pointer;transition:width .15s,background .15s;}' +
         '#agy-dock-wrap:hover #agy-dock-handle,#agy-dock-wrap.open #agy-dock-handle{width:4px;background:rgba(99,102,241,0.85);}' +
         '#agy-dock-panel{display:none;flex-direction:column;gap:6px;padding:8px 6px;border-radius:12px 0 0 12px;box-shadow:0 8px 24px rgba(0,0,0,0.28);backdrop-filter:blur(10px);}' +
         '#agy-dock-wrap.open #agy-dock-panel{display:flex;}' +
@@ -73,7 +74,7 @@ function installTabletDock(global, doc) {
         '#agy-mode-popover.open{display:flex;}' +
         '#agy-mode-popover.dark{background:#18181b;color:#f4f4f5;border:1px solid #27272a;}' +
         '#agy-mode-popover.light{background:#ffffff;color:#18181b;border:1px solid #e4e4e7;}' +
-        '.agy-mode-pills{display:grid;grid-template-columns:1fr 1fr;gap:6px;}' +
+        '.agy-mode-pills{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;}' +
         '.agy-mode-pill{padding:6px 8px;border-radius:8px;border:1px solid rgba(128,128,128,0.3);background:transparent;color:inherit;cursor:pointer;font-size:12px;}' +
         '.agy-mode-pill.active{background:#4f46e5;border-color:#4f46e5;color:#fff;font-weight:600;}' +
         '.agy-ws-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:999px;background:rgba(79,70,229,0.16);color:inherit;font-size:11px;margin-bottom:8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
@@ -163,30 +164,45 @@ function installTabletDock(global, doc) {
       addBtn('Reload UI', '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>', function () {
         global.location.reload();
       });
-      // Hide Dock
-      addBtn('Hide Dock (Ctrl+Shift+S)', '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>', function () {
-        setDockHidden(true);
+      // Close Dock Panel
+      addBtn('Dock\'u Kapat', '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>', function () {
+        wrap.classList.remove('open');
       });
 
       wrap.appendChild(handle);
       wrap.appendChild(panel);
 
-      var closeTimer = null;
+      var spenNearTimer = null;
       function openDock() {
-        if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
         panel.className = isDark() ? 'dark' : 'light';
         wrap.classList.add('open');
       }
-      function scheduleClose() {
-        if (closeTimer) clearTimeout(closeTimer);
-        closeTimer = setTimeout(function () { wrap.classList.remove('open'); }, 1400);
+      function showSpenNear() {
+        wrap.classList.add('spen-near');
+        if (spenNearTimer) clearTimeout(spenNearTimer);
+        spenNearTimer = setTimeout(function () {
+          if (!wrap.classList.contains('open')) {
+            wrap.classList.remove('spen-near');
+          }
+        }, 4000);
       }
 
-      wrap.addEventListener('pointerenter', function (e) {
-        if (e && (e.pointerType === 'pen' || e.pointerType === 'mouse')) openDock();
+      doc.addEventListener('pointermove', function (e) {
+        if (e && e.pointerType === 'pen') showSpenNear();
+      }, { capture: true, passive: true });
+      doc.addEventListener('pointerdown', function (e) {
+        if (e && e.pointerType === 'pen') showSpenNear();
+        if (!wrap.classList.contains('open')) return;
+        var t = e.target;
+        if (wrap.contains(t)) return;
+        var pop = doc.getElementById('agy-mode-popover');
+        if (pop && pop.contains(t)) return;
+        wrap.classList.remove('open');
+      }, { capture: true, passive: true });
+
+      handle.addEventListener('pointerenter', function (e) {
+        if (e && e.pointerType === 'pen') openDock();
       });
-      panel.addEventListener('pointerenter', openDock);
-      wrap.addEventListener('pointerleave', scheduleClose);
       handle.addEventListener('click', function (e) {
         e.stopPropagation();
         if (wrap.classList.contains('open')) wrap.classList.remove('open');
@@ -325,7 +341,7 @@ function installTabletDock(global, doc) {
 
       var pills = doc.createElement('div');
       pills.className = 'agy-mode-pills';
-      [['auto', 'Otomatik'], ['touch', 'Parmak'], ['spen', 'S-Pen'], ['keyboard', 'Klavye']].forEach(function (item) {
+      [['auto', 'Otomatik'], ['tablet', 'Tablet'], ['keyboard', 'Klavye']].forEach(function (item) {
         var btn = doc.createElement('button');
         btn.type = 'button';
         btn.className = 'agy-mode-pill' + (st.override === item[0] ? ' active' : '');

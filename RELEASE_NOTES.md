@@ -1,3 +1,11 @@
+# Antigravity for Android v2.8.2 — Conversation Index Sync, Unified Tablet Mode & S-Pen Dock
+
+- **Old Conversation Index Sync:** `agy-sync-apk` and `ChatTransferManager` now sync `conversation_summaries.db` (rewriting `app_data_dir` to `antigravity-app-standalone`) and `jetbox_summaries_proto.pb` so all existing Termux/PC conversations appear in the sidebar.
+- **Unified `Tablet` Mode:** Merged Finger & S-Pen into a single `Tablet` mode (`tablet` | `keyboard`), eliminating keyboard/stylus mode conflicts.
+- **S-Pen-Only Pinned Dock:** The right-edge dock handle now appears only when S-Pen hovers near the screen (4s grace), and once opened stays pinned open until tapped outside or closed.
+
+---
+
 # Antigravity for Android v2.8.1 — Auto Termux Sync, Skills/MCPs & S-Pen Fix
 
 - **Auto Termux Sync (`/storage/emulated/0/AntigravitySync`):** Automatically imports chats, `skills/`, `mcp/`, `rules/`, `GEMINI.md`, `MEMORY.md`, and `settings.json` from Termux on startup and via 1-tap button in **Eski Sohbetler & Yedek**.

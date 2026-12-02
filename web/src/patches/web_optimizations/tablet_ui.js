@@ -11,16 +11,14 @@ function installTabletUi(global, doc) {
     var OVERRIDE_KEY = 'ag_input_mode_override';
     var AUTOHIDE_KEY = 'ag_autohide_header';
     var AMOLED_KEY = 'ag_amoled_mode';
-    var VALID_MODES = { touch: true, spen: true, keyboard: true };
+    var VALID_MODES = { tablet: true, keyboard: true };
     var MODE_LABELS = {
-      touch: 'Parmak Modu',
-      spen: 'S-Pen Modu',
+      tablet: 'Tablet Modu (Parmak & S-Pen)',
       keyboard: 'Klavye Modu • 1:1 PC'
     };
 
-    var lastPointerType = 'touch';
+    var lastPointerType = 'tablet';
     var lastPenOrTouchMs = 0;
-    var lastMoveCheckMs = 0;
     var modeOverride = 'auto';
     var autoHideHeader = true;
     var amoledMode = false;
@@ -33,6 +31,7 @@ function installTabletUi(global, doc) {
     function loadPrefs() {
       try {
         var ov = global.localStorage.getItem(OVERRIDE_KEY);
+        if (ov === 'touch' || ov === 'spen') ov = 'tablet';
         if (ov === 'auto' || VALID_MODES[ov]) modeOverride = ov;
       } catch (e) {}
       try {
@@ -58,9 +57,8 @@ function installTabletUi(global, doc) {
     function resolveMode(env) {
       if (VALID_MODES[modeOverride]) return modeOverride;
       if (env.dex || env.hardKeyboard) return 'keyboard';
-      if (lastPointerType === 'pen') return 'spen';
       if (lastPointerType === 'mouse') return 'keyboard';
-      return 'touch';
+      return 'tablet';
     }
 
     function showToast(text) {
@@ -111,16 +109,12 @@ function installTabletUi(global, doc) {
       style.id = 'agy-tablet-ui-style';
       style.textContent =
         'html,body{max-width:100vw;overflow-x:hidden;}' +
-        'html[data-agy-mode="touch"] *,' +
-        'html[data-agy-mode="spen"] *{-webkit-overflow-scrolling:touch;}' +
-        'html[data-agy-mode="touch"] [class*="group-hover:opacity-100"],' +
-        'html[data-agy-mode="touch"] [class*="hover:opacity-100"],' +
-        'html[data-agy-mode="spen"] [class*="group-hover:opacity-100"],' +
-        'html[data-agy-mode="spen"] [class*="hover:opacity-100"]{opacity:0.84 !important;}' +
-        'html[data-agy-mode="touch"] [class*="group-hover:opacity-100"]:active,' +
-        'html[data-agy-mode="spen"] [class*="group-hover:opacity-100"]:active{opacity:1 !important;}' +
-        'html[data-agy-mode="touch"] pre,html[data-agy-mode="spen"] pre{max-width:100%;overflow-x:auto;}' +
-        'html[data-agy-mode="spen"] button,html[data-agy-mode="spen"] [role="button"]{-webkit-user-select:none;user-select:none;}' +
+        'html[data-agy-mode="tablet"] *{-webkit-overflow-scrolling:touch;}' +
+        'html[data-agy-mode="tablet"] [class*="group-hover:opacity-100"],' +
+        'html[data-agy-mode="tablet"] [class*="hover:opacity-100"]{opacity:0.84 !important;}' +
+        'html[data-agy-mode="tablet"] [class*="group-hover:opacity-100"]:active{opacity:1 !important;}' +
+        'html[data-agy-mode="tablet"] pre{max-width:100%;overflow-x:auto;}' +
+        'html[data-agy-mode="tablet"] button,html[data-agy-mode="tablet"] [role="button"]{-webkit-user-select:none;user-select:none;}' +
         'html[data-agy-compact="1"] aside,html[data-agy-compact="1"] [data-sidebar]{max-width:85vw !important;}' +
         'html[data-agy-amoled="1"],html[data-agy-amoled="1"] body,html[data-agy-amoled="1"] main,' +
         'html[data-agy-amoled="1"] aside,html[data-agy-amoled="1"] header,html[data-agy-amoled="1"] nav,' +
@@ -131,7 +125,7 @@ function installTabletUi(global, doc) {
         '.agy-header-hidden{transform:translateY(-100%) !important;opacity:0 !important;pointer-events:none !important;}' +
         '#agy-top-reveal{position:fixed;top:0;left:0;right:0;height:14px;z-index:2147482900;background:transparent;display:none;pointer-events:none;}' +
         '#agy-top-reveal.active{pointer-events:auto;}' +
-        'html[data-agy-mode="touch"] #agy-top-reveal,html[data-agy-mode="spen"] #agy-top-reveal{display:block;}' +
+        'html[data-agy-mode="tablet"] #agy-top-reveal{display:block;}' +
         '#agy-mode-toast{position:fixed;top:14px;left:50%;transform:translate(-50%,-16px);z-index:2147483200;padding:6px 14px;border-radius:999px;background:rgba(24,24,27,0.88);color:#f4f4f5;border:1px solid rgba(255,255,255,0.14);font-family:system-ui,-apple-system,sans-serif;font-size:12px;font-weight:600;backdrop-filter:blur(10px);pointer-events:none;opacity:0;transition:opacity .18s ease,transform .18s ease;box-shadow:0 6px 20px rgba(0,0,0,0.32);}' +
         '#agy-mode-toast.show{opacity:1;transform:translate(-50%,0);}';
       (doc.head || doc.documentElement).appendChild(style);
@@ -300,28 +294,20 @@ function installTabletUi(global, doc) {
       var now = Date.now();
       if (pt === 'pen' || pt === 'touch') {
         lastPenOrTouchMs = now;
-        if (pt !== lastPointerType) {
-          lastPointerType = pt;
+        if (lastPointerType !== 'tablet') {
+          lastPointerType = 'tablet';
           if (modeOverride === 'auto') applyState();
         }
       } else if (pt === 'mouse') {
-        // Ignore Chromium compatibility mouse events fired right after S-Pen/touch.
         if (now - lastPenOrTouchMs < 1500) return;
-        if (pt !== lastPointerType) {
-          lastPointerType = pt;
+        if (lastPointerType !== 'mouse') {
+          lastPointerType = 'mouse';
           if (modeOverride === 'auto') applyState();
         }
       }
     }
 
     doc.addEventListener('pointerdown', handlePointerSignal, { capture: true, passive: true });
-    doc.addEventListener('pointermove', function (e) {
-      if (!e || e.pointerType !== 'pen') return;
-      var now = Date.now();
-      if (now - lastMoveCheckMs < 250) return;
-      lastMoveCheckMs = now;
-      handlePointerSignal(e);
-    }, { capture: true, passive: true });
 
     global.addEventListener('resize', applyState, { passive: true });
     global.addEventListener('orientationchange', applyState, { passive: true });
