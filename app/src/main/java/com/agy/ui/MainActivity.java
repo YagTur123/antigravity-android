@@ -51,6 +51,7 @@ public class MainActivity extends Activity
 
     private static final String TAG = "MainActivity";
     private static final int REQUEST_STORAGE = 100;
+    private static final int REQUEST_AUDIO_PERMISSION = 101;
     private static final int REQUEST_FILE_CHOOSER = 1002;
     private static final long SPLASH_TIMEOUT_MS = 60000;
     private static final long POLL_STARTUP_INTERVAL_MS = 50;
@@ -60,6 +61,7 @@ public class MainActivity extends Activity
     public static volatile boolean isForeground = false;
 
     private ValueCallback<Uri[]> filePathCallback;
+    private android.webkit.PermissionRequest pendingWebPermissionRequest;
 
     private ThemeManager themeManager;
     private OAuthManager oauthManager;
@@ -772,9 +774,46 @@ public class MainActivity extends Activity
         }
     }
 
+    public void handleWebPermissionRequest(final android.webkit.PermissionRequest request) {
+        if (request == null) {
+            return;
+        }
+        boolean wantsAudio = false;
+        String[] resources = request.getResources();
+        if (resources != null) {
+            for (String res : resources) {
+                if (android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) {
+                    wantsAudio = true;
+                    break;
+                }
+            }
+        }
+        if (wantsAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            if (pendingWebPermissionRequest != null) {
+                pendingWebPermissionRequest.deny();
+            }
+            pendingWebPermissionRequest = request;
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQUEST_AUDIO_PERMISSION);
+            return;
+        }
+        request.grant(resources != null ? resources : new String[0]);
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_AUDIO_PERMISSION && pendingWebPermissionRequest != null) {
+            android.webkit.PermissionRequest req = pendingWebPermissionRequest;
+            pendingWebPermissionRequest = null;
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                req.grant(req.getResources());
+            } else {
+                req.deny();
+            }
+            return;
+        }
         if (requestCode == com.agy.ui.download.FileDownloader.REQUEST_STORAGE_DOWNLOAD) {
             WebView wv = (webViewHost != null) ? webViewHost.getWebView() : null;
             com.agy.ui.download.FileDownloader.onPermissionResult(this, wv, requestCode, grantResults);

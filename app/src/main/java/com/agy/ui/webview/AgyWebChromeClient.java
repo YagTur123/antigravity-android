@@ -65,4 +65,30 @@ public final class AgyWebChromeClient extends WebChromeClient {
         }
         return super.onShowFileChooser(webView, filePathCallback, fileChooserParams);
     }
+
+    @Override
+    public void onPermissionRequest(final android.webkit.PermissionRequest request) {
+        if (request == null || request.getOrigin() == null) {
+            if (request != null) {
+                request.deny();
+            }
+            return;
+        }
+        String host = request.getOrigin().getHost();
+        if (!"127.0.0.1".equals(host) && !"localhost".equals(host)) {
+            request.deny();
+            return;
+        }
+        final com.agy.ui.MainActivity act = com.agy.ui.MainActivity.activeActivity;
+        if (act != null) {
+            act.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    act.handleWebPermissionRequest(request);
+                }
+            });
+        } else {
+            request.deny();
+        }
+    }
 }

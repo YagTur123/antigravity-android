@@ -1,3 +1,9 @@
+# Antigravity for Android v2.8.3 — Microphone & Audio Capture Support
+
+- **Microphone & Voice Mode Access:** Added `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` permissions and WebView `onPermissionRequest` handling for `127.0.0.1`/`localhost` so voice dictation and audio capture work natively.
+
+---
+
 # Antigravity for Android v2.8.2 — Conversation Index Sync, Unified Tablet Mode & S-Pen Dock
 
 - **Old Conversation Index Sync:** `agy-sync-apk` and `ChatTransferManager` now sync `conversation_summaries.db` (rewriting `app_data_dir` to `antigravity-app-standalone`) and `jetbox_summaries_proto.pb` so all existing Termux/PC conversations appear in the sidebar.
