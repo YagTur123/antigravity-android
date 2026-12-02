@@ -1,25 +1,32 @@
 /**
  * patches/web_optimizations/tablet_ui.js - 3-mode (Touch / S-Pen / Keyboard)
- * tablet UX layer: auto-detection, per-mode zoom, hover-reveal, auto-hide
- * top header on scroll, compact split-screen layout, and cascading back.
+ * full-fit tablet UX layer: zero-zoom full viewport fit, mode HUD toast,
+ * AMOLED pure black mode, hover-reveal, auto-hide top header, keyboard
+ * composer protection, and cascading back navigation.
  */
 'use strict';
 
 function installTabletUi(global, doc) {
   try {
     var OVERRIDE_KEY = 'ag_input_mode_override';
-    var SCALES_KEY = 'ag_mode_scales';
     var AUTOHIDE_KEY = 'ag_autohide_header';
-    var DEFAULT_SCALES = { touch: 118, spen: 108, keyboard: 100 };
+    var AMOLED_KEY = 'ag_amoled_mode';
     var VALID_MODES = { touch: true, spen: true, keyboard: true };
+    var MODE_LABELS = {
+      touch: 'Parmak Modu',
+      spen: 'S-Pen Modu',
+      keyboard: 'Klavye Modu • 1:1 PC'
+    };
 
     var lastPointerType = 'touch';
     var modeOverride = 'auto';
-    var scales = { touch: 118, spen: 108, keyboard: 100 };
     var autoHideHeader = true;
+    var amoledMode = false;
+    var lastResolvedMode = null;
     var lastScrollTop = 0;
     var headerEl = null;
     var headerHidden = false;
+    var toastTimer = null;
 
     function loadPrefs() {
       try {
@@ -27,20 +34,12 @@ function installTabletUi(global, doc) {
         if (ov === 'auto' || VALID_MODES[ov]) modeOverride = ov;
       } catch (e) {}
       try {
-        var raw = global.localStorage.getItem(SCALES_KEY);
-        if (raw) {
-          var parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') {
-            ['touch', 'spen', 'keyboard'].forEach(function (k) {
-              var n = Number(parsed[k]);
-              if (n >= 85 && n <= 140) scales[k] = Math.round(n);
-            });
-          }
-        }
-      } catch (e) {}
-      try {
         var ah = global.localStorage.getItem(AUTOHIDE_KEY);
         if (ah === '0' || ah === 'false') autoHideHeader = false;
+      } catch (e) {}
+      try {
+        var am = global.localStorage.getItem(AMOLED_KEY);
+        if (am === '1' || am === 'true') amoledMode = true;
       } catch (e) {}
     }
 
@@ -62,6 +61,22 @@ function installTabletUi(global, doc) {
       return 'touch';
     }
 
+    function showToast(text) {
+      if (!doc || !doc.body || !text) return;
+      var el = doc.getElementById('agy-mode-toast');
+      if (!el) {
+        el = doc.createElement('div');
+        el.id = 'agy-mode-toast';
+        doc.body.appendChild(el);
+      }
+      el.textContent = text;
+      el.classList.add('show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () {
+        el.classList.remove('show');
+      }, 1600);
+    }
+
     function applyState() {
       if (!doc || !doc.documentElement) return;
       var env = readEnv();
@@ -70,16 +85,20 @@ function installTabletUi(global, doc) {
       var root = doc.documentElement;
       root.dataset.agyMode = mode;
       root.dataset.agyCompact = compact ? '1' : '0';
+      root.dataset.agyAmoled = amoledMode ? '1' : '0';
+      root.style.zoom = '';
 
-      var scale = scales[mode] || DEFAULT_SCALES[mode] || 100;
-      root.style.zoom = scale === 100 ? '' : (scale + '%');
+      if (lastResolvedMode !== null && lastResolvedMode !== mode) {
+        showToast(MODE_LABELS[mode] || mode);
+      }
+      lastResolvedMode = mode;
 
       if (!autoHideHeader || mode === 'keyboard') {
         setHeaderHidden(false);
       }
       try {
         doc.dispatchEvent(new CustomEvent('agy:mode-changed', {
-          detail: { mode: mode, override: modeOverride, scale: scale, compact: compact }
+          detail: { mode: mode, override: modeOverride, amoled: amoledMode, compact: compact, env: env }
         }));
       } catch (e) {}
     }
@@ -89,6 +108,7 @@ function installTabletUi(global, doc) {
       var style = doc.createElement('style');
       style.id = 'agy-tablet-ui-style';
       style.textContent =
+        'html,body{max-width:100vw;overflow-x:hidden;}' +
         'html[data-agy-mode="touch"] *,' +
         'html[data-agy-mode="spen"] *{-webkit-overflow-scrolling:touch;}' +
         'html[data-agy-mode="touch"] [class*="group-hover:opacity-100"],' +
@@ -103,10 +123,17 @@ function installTabletUi(global, doc) {
         'html[data-agy-mode="spen"] aside button,html[data-agy-mode="spen"] [role="toolbar"] button{min-height:32px;min-width:32px;}' +
         'html[data-agy-mode="touch"] pre,html[data-agy-mode="spen"] pre{max-width:100%;overflow-x:auto;}' +
         'html[data-agy-compact="1"] aside,html[data-agy-compact="1"] [data-sidebar]{max-width:85vw !important;}' +
+        'html[data-agy-amoled="1"],html[data-agy-amoled="1"] body,html[data-agy-amoled="1"] main,' +
+        'html[data-agy-amoled="1"] aside,html[data-agy-amoled="1"] header,html[data-agy-amoled="1"] nav,' +
+        'html[data-agy-amoled="1"] [class*="bg-zinc-9"],html[data-agy-amoled="1"] [class*="bg-neutral-9"],' +
+        'html[data-agy-amoled="1"] [class*="bg-slate-9"],html[data-agy-amoled="1"] [class*="bg-gray-9"]{' +
+        'background-color:#000000 !important;border-color:rgba(255,255,255,0.12) !important;}' +
         '.agy-header-transition{transition:transform .18s ease,opacity .18s ease !important;will-change:transform;}' +
         '.agy-header-hidden{transform:translateY(-100%) !important;opacity:0 !important;pointer-events:none !important;}' +
         '#agy-top-reveal{position:fixed;top:0;left:0;right:0;height:14px;z-index:2147482900;background:transparent;display:none;}' +
-        'html[data-agy-mode="touch"] #agy-top-reveal,html[data-agy-mode="spen"] #agy-top-reveal{display:block;}';
+        'html[data-agy-mode="touch"] #agy-top-reveal,html[data-agy-mode="spen"] #agy-top-reveal{display:block;}' +
+        '#agy-mode-toast{position:fixed;top:14px;left:50%;transform:translate(-50%,-16px);z-index:2147483200;padding:6px 14px;border-radius:999px;background:rgba(24,24,27,0.88);color:#f4f4f5;border:1px solid rgba(255,255,255,0.14);font-family:system-ui,-apple-system,sans-serif;font-size:12px;font-weight:600;backdrop-filter:blur(10px);pointer-events:none;opacity:0;transition:opacity .18s ease,transform .18s ease;box-shadow:0 6px 20px rgba(0,0,0,0.32);}' +
+        '#agy-mode-toast.show{opacity:1;transform:translate(-50%,0);}';
       (doc.head || doc.documentElement).appendChild(style);
     }
 
@@ -161,7 +188,29 @@ function installTabletUi(global, doc) {
       }, { capture: true, passive: true });
     }
 
+    function installKeyboardComposerGuard() {
+      if (!global.visualViewport) return;
+      global.visualViewport.addEventListener('resize', function () {
+        try {
+          var vv = global.visualViewport;
+          if (global.innerHeight - vv.height > 120) {
+            var active = doc.activeElement;
+            if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) {
+              setTimeout(function () {
+                try { active.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+              }, 80);
+            }
+          }
+        } catch (e) {}
+      }, { passive: true });
+    }
+
     function handleBack() {
+      var status = doc.getElementById('agy-status-backdrop');
+      if (status && status.classList.contains('open')) {
+        status.classList.remove('open');
+        return true;
+      }
       var ws = doc.getElementById('agy-ws-backdrop');
       if (ws && ws.classList.contains('open')) {
         ws.classList.remove('open');
@@ -194,6 +243,7 @@ function installTabletUi(global, doc) {
     loadPrefs();
     injectStyles();
     applyState();
+    installKeyboardComposerGuard();
 
     if (doc.readyState === 'loading') {
       doc.addEventListener('DOMContentLoaded', installScrollAutoHide, { once: true });
@@ -220,9 +270,10 @@ function installTabletUi(global, doc) {
         return {
           mode: mode,
           override: modeOverride,
-          scale: scales[mode] || 100,
           autoHideHeader: autoHideHeader,
-          compact: doc.documentElement.dataset.agyCompact === '1'
+          amoled: amoledMode,
+          compact: doc.documentElement.dataset.agyCompact === '1',
+          env: env
         };
       },
       setModeOverride: function (next) {
@@ -230,13 +281,7 @@ function installTabletUi(global, doc) {
         modeOverride = next;
         try { global.localStorage.setItem(OVERRIDE_KEY, next); } catch (e) {}
         applyState();
-      },
-      setScale: function (mode, pct) {
-        if (!VALID_MODES[mode]) return;
-        var n = Math.max(85, Math.min(140, Math.round(Number(pct) || 100)));
-        scales[mode] = n;
-        try { global.localStorage.setItem(SCALES_KEY, JSON.stringify(scales)); } catch (e) {}
-        applyState();
+        if (next === 'auto') showToast('Otomatik Mod');
       },
       setAutoHideHeader: function (enabled) {
         autoHideHeader = Boolean(enabled);
@@ -244,6 +289,13 @@ function installTabletUi(global, doc) {
         if (!autoHideHeader) setHeaderHidden(false);
         applyState();
       },
+      setAmoled: function (enabled) {
+        amoledMode = Boolean(enabled);
+        try { global.localStorage.setItem(AMOLED_KEY, amoledMode ? '1' : '0'); } catch (e) {}
+        applyState();
+        showToast(amoledMode ? 'AMOLED Siyah Açık' : 'AMOLED Siyah Kapalı');
+      },
+      showToast: showToast,
       toggleModePanel: function () {
         if (global.__agTabletDock && typeof global.__agTabletDock.toggleModePopover === 'function') {
           global.__agTabletDock.toggleModePopover();

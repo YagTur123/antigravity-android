@@ -1,3 +1,12 @@
+# Antigravity for Android v2.7.0 — Video Showcase & Full-Fit Tablet Workstation
+
+- **Zero-Zoom Full-Fit UI:** Removed CSS zoom scaling so every panel, button, and toolbar fits cleanly on screen in all 3 modes (`Touch`, `S-Pen`, `Keyboard`).
+- **Mode Switch HUD Toast & AMOLED Black:** Added top-center mode transition pill (`Parmak Modu` / `S-Pen Modu` / `Klavye Modu • 1:1 PC`), pure `#000000` AMOLED toggle, and soft-keyboard composer scroll protection.
+- **Native Android Folder Picker (`📁 Klasör Seç`):** Wired `Android.openDirectoryPicker()` into Workspace Switcher with automatic recent-list saving.
+- **Quick Slash Bar & Live Engine HUD:** Added toggleable `/plan`, `/goal`, `/grill-me`, `/compact`, `Esc` floating bar and live Engine Status modal (`v2.37.0` Core + local ping ms, `Ctrl+Shift+I`).
+
+---
+
 # Antigravity for Android v2.6.2 — 3-Mode Tablet UI
 
 - **3-Mode Input Engine (`Touch` / `S-Pen` / `Keyboard`):** Auto-detects pointer type, Samsung DeX, and hardware keyboard; keeps `Keyboard` mode 1:1 PC Antigravity while applying ergonomic scaling (`118%` Touch / `108%` S-Pen), hover-button reveal, and compact split-screen layout on tablet.

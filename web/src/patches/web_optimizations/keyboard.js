@@ -35,6 +35,16 @@ function installKeyboard(global, doc) {
             e.preventDefault();
             global.__agWebOptimizations.toggleDock();
           }
+        } else if (k === 'M') {
+          if (global.__agTabletDock && typeof global.__agTabletDock.toggleModePopover === 'function') {
+            e.preventDefault();
+            global.__agTabletDock.toggleModePopover();
+          }
+        } else if (k === 'I') {
+          if (global.__agTabletDock && typeof global.__agTabletDock.toggleStatusModal === 'function') {
+            e.preventDefault();
+            global.__agTabletDock.toggleStatusModal();
+          }
         }
       }
     }, true);
