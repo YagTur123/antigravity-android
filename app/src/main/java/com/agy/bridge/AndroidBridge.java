@@ -118,6 +118,26 @@ public final class AndroidBridge {
         return ui.getInputEnvironment();
     }
 
+    @JavascriptInterface
+    public void importChatsFromFolder() {
+        ui.importChatsFromFolder();
+    }
+
+    @JavascriptInterface
+    public void importChatsFromFile() {
+        ui.importChatsFromFile();
+    }
+
+    @JavascriptInterface
+    public void exportChatsBackup() {
+        ui.exportChatsBackup();
+    }
+
+    @JavascriptInterface
+    public void notifyTaskComplete(String title, String body) {
+        ui.notifyTaskComplete(title, body);
+    }
+
     // Native-only helpers used while preparing the trusted app document.
     public boolean isEngineReady() {
         return engine.isReady();

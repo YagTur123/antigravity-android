@@ -1,3 +1,10 @@
+# Antigravity for Android v2.8.0 — Old Chat Import/Export & Background Notifications
+
+- **Import Old Chats & Export Backup (`ChatTransferManager`):** Import Antigravity chats (`conversations/`, `brain/`, `annotations/`) from a PC/Termux folder (`ACTION_OPEN_DOCUMENT_TREE`) or `.zip`/`.db`/`.pb` files (`ACTION_OPEN_DOCUMENT`, zip-slip protected), or export all chats to `Downloads/antigravity-chats-*.zip`. Automatically refreshes core on import.
+- **Background Task Completion Notifications (`TaskNotifier`):** Sends a high-priority local Android notification when a long-running agent generation (`>= 4s`) finishes while the app is in the background (toggleable in Mode Popover).
+
+---
+
 # Antigravity for Android v2.7.1 — Keyboard & UI Bugfix Release
 
 - **Soft Keyboard Resize Fix (Android Bug 5497):** Added `ViewTreeObserver` IME height tracking in `MainActivity` so `adjustResize` works cleanly even in Immersive Fullscreen.

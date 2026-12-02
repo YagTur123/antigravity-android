@@ -57,6 +57,7 @@ public class MainActivity extends Activity
     private static final long POLL_READY_INTERVAL_MS = 1000;
 
     public static volatile MainActivity activeActivity;
+    public static volatile boolean isForeground = false;
 
     private ValueCallback<Uri[]> filePathCallback;
 
@@ -383,6 +384,7 @@ public class MainActivity extends Activity
 
     @Override
     protected void onPause() {
+        isForeground = false;
         activityResumed = false;
         handler.removeCallbacks(pollServer);
         if (webViewHost != null) {
@@ -400,6 +402,7 @@ public class MainActivity extends Activity
     @Override
     protected void onResume() {
         super.onResume();
+        isForeground = true;
         activityResumed = true;
         activeActivity = this;
         if (webViewHost != null) {
@@ -572,6 +575,61 @@ public class MainActivity extends Activity
     }
 
     public static final int REQUEST_DIR_CHOOSER = 2002;
+    public static final int REQUEST_CHAT_IMPORT_DIR = 2003;
+    public static final int REQUEST_CHAT_IMPORT_FILE = 2004;
+
+    public void launchChatImportFolderPicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(intent, REQUEST_CHAT_IMPORT_DIR);
+        } catch (Throwable t) {
+            deliverChatTransferResult("{\"ok\":false,\"error\":\"Klasör seçici açılamadı.\"}");
+        }
+    }
+
+    public void launchChatImportFilePicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            startActivityForResult(intent, REQUEST_CHAT_IMPORT_FILE);
+        } catch (Throwable t) {
+            deliverChatTransferResult("{\"ok\":false,\"error\":\"Dosya seçici açılamadı.\"}");
+        }
+    }
+
+    public void exportChatsBackup() {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String json = com.agy.util.ChatTransferManager.exportToZip(MainActivity.this);
+                deliverChatTransferResult(json);
+            }
+        }).start();
+    }
+
+    private void deliverChatTransferResult(final String json) {
+        if (webViewHost == null || webViewHost.getWebView() == null) {
+            return;
+        }
+        webViewHost.getWebView().post(new Runnable() {
+            @Override
+            public void run() {
+                webViewHost.getWebView().evaluateJavascript(
+                        "window.__onChatTransferDone && window.__onChatTransferDone(" + json + ");", null);
+            }
+        });
+    }
+
+    public void restartCoreSoft() {
+        appLoaded = false;
+        loadedGeneration = -1;
+        splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
+        splash.showLoading();
+        CoreServiceLauncher.stop(this);
+        handler.postDelayed(this::startCoreService, 500);
+    }
 
     public void launchDirectoryPicker() {
         try {
@@ -590,6 +648,39 @@ public class MainActivity extends Activity
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_CHAT_IMPORT_DIR) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                final String resolved = com.agy.util.DocumentsContractHelper.resolveTreeUriToPath(this, data.getData());
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        String json = com.agy.util.ChatTransferManager.importFromFolder(
+                                MainActivity.this, resolved != null ? new java.io.File(resolved) : null);
+                        deliverChatTransferResult(json);
+                        if (json.contains("\"imported\":") && !json.contains("\"imported\":0")) {
+                            handler.postDelayed(MainActivity.this::restartCoreSoft, 700);
+                        }
+                    }
+                }).start();
+            }
+            return;
+        }
+        if (requestCode == REQUEST_CHAT_IMPORT_FILE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                final Uri fileUri = data.getData();
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        String json = com.agy.util.ChatTransferManager.importFromUri(MainActivity.this, fileUri);
+                        deliverChatTransferResult(json);
+                        if (json.contains("\"imported\":") && !json.contains("\"imported\":0")) {
+                            handler.postDelayed(MainActivity.this::restartCoreSoft, 700);
+                        }
+                    }
+                }).start();
+            }
+            return;
+        }
         if (requestCode == REQUEST_DIR_CHOOSER) {
             String realPath = null;
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {

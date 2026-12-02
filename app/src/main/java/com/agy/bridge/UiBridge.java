@@ -103,4 +103,32 @@ public final class UiBridge {
         final MainActivity host = this.activityRef != null ? this.activityRef.get() : null;
         return host != null ? host.getInputEnvironmentJson() : "{}";
     }
+
+    public void importChatsFromFolder() {
+        final MainActivity host = this.activityRef != null ? this.activityRef.get() : null;
+        if (host != null) {
+            host.runOnUiThread(host::launchChatImportFolderPicker);
+        }
+    }
+
+    public void importChatsFromFile() {
+        final MainActivity host = this.activityRef != null ? this.activityRef.get() : null;
+        if (host != null) {
+            host.runOnUiThread(host::launchChatImportFilePicker);
+        }
+    }
+
+    public void exportChatsBackup() {
+        final MainActivity host = this.activityRef != null ? this.activityRef.get() : null;
+        if (host != null) {
+            host.exportChatsBackup();
+        }
+    }
+
+    public void notifyTaskComplete(String title, String body) {
+        final MainActivity host = this.activityRef != null ? this.activityRef.get() : null;
+        if (host != null) {
+            com.agy.util.TaskNotifier.notifyIfBackground(host.getApplicationContext(), title, body);
+        }
+    }
 }

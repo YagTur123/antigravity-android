@@ -209,6 +209,11 @@ function installTabletUi(global, doc) {
     }
 
     function handleBack() {
+      var chatModal = doc.getElementById('agy-chat-backdrop');
+      if (chatModal && chatModal.classList.contains('open')) {
+        chatModal.classList.remove('open');
+        return true;
+      }
       var status = doc.getElementById('agy-status-backdrop');
       if (status && status.classList.contains('open')) {
         status.classList.remove('open');
@@ -243,10 +248,42 @@ function installTabletUi(global, doc) {
       return false;
     }
 
+    function installTaskCompletionNotifier() {
+      if (typeof global.MutationObserver !== 'function') return;
+      var wasGenerating = false;
+      var genStartMs = 0;
+      var checkTimer = null;
+
+      function check() {
+        checkTimer = null;
+        var stopBtn = doc.querySelector('button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button[title*="Stop" i]');
+        var isGen = Boolean(stopBtn);
+        if (isGen && !wasGenerating) {
+          wasGenerating = true;
+          genStartMs = Date.now();
+        } else if (!isGen && wasGenerating) {
+          wasGenerating = false;
+          var elapsed = Date.now() - genStartMs;
+          var enabled = true;
+          try { enabled = global.localStorage.getItem('ag_bg_notify') !== '0'; } catch (e) {}
+          if (enabled && elapsed >= 4000 && global.Android && typeof global.Android.notifyTaskComplete === 'function') {
+            global.Android.notifyTaskComplete('Antigravity Görevi Tamamlandı', 'Yanıt hazır — görüntülemek için dokunun.');
+          }
+        }
+      }
+
+      var obs = new global.MutationObserver(function () {
+        if (!checkTimer) checkTimer = setTimeout(check, 1500);
+      });
+      var target = doc.body || doc.documentElement;
+      if (target) obs.observe(target, { childList: true, subtree: true });
+    }
+
     loadPrefs();
     injectStyles();
     applyState();
     installKeyboardComposerGuard();
+    installTaskCompletionNotifier();
 
     if (doc.readyState === 'loading') {
       doc.addEventListener('DOMContentLoaded', installScrollAutoHide, { once: true });

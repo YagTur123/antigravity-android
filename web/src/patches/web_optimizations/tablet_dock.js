@@ -88,7 +88,14 @@ function installTabletDock(global, doc) {
         '#agy-status-modal{width:min(380px,90vw);border-radius:12px;padding:16px;box-shadow:0 16px 40px rgba(0,0,0,0.4);font-size:13px;}' +
         '#agy-status-modal.dark{background:#18181b;color:#f4f4f5;border:1px solid #27272a;}' +
         '#agy-status-modal.light{background:#ffffff;color:#18181b;border:1px solid #e4e4e7;}' +
-        '.agy-st-row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(128,128,128,0.15);}';
+        '.agy-st-row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(128,128,128,0.15);}' +
+        '#agy-chat-backdrop{position:fixed;inset:0;z-index:2147483100;background:rgba(0,0,0,0.5);display:none;align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif;}' +
+        '#agy-chat-backdrop.open{display:flex;}' +
+        '#agy-chat-modal{width:min(400px,90vw);border-radius:12px;padding:16px;box-shadow:0 16px 40px rgba(0,0,0,0.4);display:flex;flex-direction:column;gap:8px;font-size:13px;}' +
+        '#agy-chat-modal.dark{background:#18181b;color:#f4f4f5;border:1px solid #27272a;}' +
+        '#agy-chat-modal.light{background:#ffffff;color:#18181b;border:1px solid #e4e4e7;}' +
+        '.agy-chat-btn{padding:10px 12px;border-radius:8px;border:1px solid rgba(128,128,128,0.35);background:transparent;color:inherit;font-size:13px;cursor:pointer;text-align:left;}' +
+        '.agy-chat-btn:active{background:rgba(79,70,229,0.2);}';
       (doc.head || doc.documentElement).appendChild(style);
     }
 
@@ -130,6 +137,8 @@ function installTabletDock(global, doc) {
       addBtn('Giriş Modu & Görünüm (Ctrl+Shift+M)', '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10"/><path d="M9 16v4"/><path d="M15 16v4"/>', toggleModePopover);
       // Engine Status HUD
       addBtn('Motor Durumu (Ctrl+Shift+I)', '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>', toggleStatusModal);
+      // Old Chats Import / Export
+      addBtn('Eski Sohbetler & Yedek', '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>', toggleChatTransferModal);
       // Terminal Toggle (Ctrl+`)
       addBtn('Toggle Terminal (Ctrl+`)', '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>', function () {
         try {
@@ -350,6 +359,11 @@ function installTabletDock(global, doc) {
       addToggle('Hızlı Slash Çubuğu', isQuickBarEnabled(), function (v) {
         setQuickBarVisible(v);
       });
+      var bgNotify = true;
+      try { bgNotify = global.localStorage.getItem('ag_bg_notify') !== '0'; } catch (e) {}
+      addToggle('Arka plan bildirimleri', bgNotify, function (v) {
+        try { global.localStorage.setItem('ag_bg_notify', v ? '1' : '0'); } catch (e) {}
+      });
 
       return pop;
     }
@@ -471,6 +485,90 @@ function installTabletDock(global, doc) {
           if (el) el.textContent = (Date.now() - t0) + ' ms';
         });
     }
+
+    function toggleChatTransferModal() {
+      var backdrop = doc.getElementById('agy-chat-backdrop');
+      if (!backdrop) {
+        backdrop = doc.createElement('div');
+        backdrop.id = 'agy-chat-backdrop';
+        backdrop.addEventListener('click', function (e) {
+          if (e.target === backdrop) backdrop.classList.remove('open');
+        });
+        (doc.body || doc.documentElement).appendChild(backdrop);
+      }
+      if (backdrop.classList.contains('open')) {
+        backdrop.classList.remove('open');
+        return;
+      }
+      backdrop.innerHTML = '';
+      var modal = doc.createElement('div');
+      modal.id = 'agy-chat-modal';
+      modal.className = isDark() ? 'dark' : 'light';
+
+      var title = doc.createElement('div');
+      title.style.cssText = 'font-weight:600;font-size:15px;margin-bottom:4px;';
+      title.textContent = 'Eski Sohbetler & Yedek';
+      modal.appendChild(title);
+
+      var statusLine = doc.createElement('div');
+      statusLine.id = 'agy-chat-status';
+      statusLine.style.cssText = 'font-size:12px;opacity:0.78;margin-bottom:4px;';
+      statusLine.textContent = 'PC (~/.gemini/antigravity), Termux veya yedek .zip/.db/.pb dosyalarını aktarabilirsiniz.';
+      modal.appendChild(statusLine);
+
+      function addAction(label, fn) {
+        var b = doc.createElement('button');
+        b.type = 'button';
+        b.className = 'agy-chat-btn';
+        b.textContent = label;
+        b.addEventListener('click', fn);
+        modal.appendChild(b);
+      }
+
+      addAction('📁 Klasörden İçe Aktar (PC / Termux)', function () {
+        if (global.Android && typeof global.Android.importChatsFromFolder === 'function') {
+          statusLine.textContent = 'Klasör seçiliyor...';
+          global.Android.importChatsFromFolder();
+        }
+      });
+      addAction('🗜️ Dosyadan İçe Aktar (.zip / .db / .pb)', function () {
+        if (global.Android && typeof global.Android.importChatsFromFile === 'function') {
+          statusLine.textContent = 'Dosya seçiliyor...';
+          global.Android.importChatsFromFile();
+        }
+      });
+      addAction('📤 Sohbetleri Yedekle (.zip)', function () {
+        if (global.Android && typeof global.Android.exportChatsBackup === 'function') {
+          statusLine.textContent = 'Yedek oluşturuluyor...';
+          global.Android.exportChatsBackup();
+        }
+      });
+
+      backdrop.appendChild(modal);
+      backdrop.classList.add('open');
+    }
+
+    global.__onChatTransferDone = function (res) {
+      var stEl = doc.getElementById('agy-chat-status');
+      if (!res || !res.ok) {
+        var errMsg = (res && res.error) ? res.error : 'İşlem başarısız.';
+        if (stEl) stEl.textContent = 'Hata: ' + errMsg;
+        if (global.__agTabletUi && typeof global.__agTabletUi.showToast === 'function') {
+          global.__agTabletUi.showToast(errMsg);
+        }
+        return;
+      }
+      var msg;
+      if (res.mode === 'export') {
+        msg = 'Yedek kaydedildi (' + (res.files || 0) + ' dosya): ' + (res.path || '');
+      } else {
+        msg = (res.imported || 0) + ' dosya içe aktarıldı' + (res.skipped ? ' (' + res.skipped + ' mevcut atlandı)' : '') + '.';
+      }
+      if (stEl) stEl.textContent = msg;
+      if (global.__agTabletUi && typeof global.__agTabletUi.showToast === 'function') {
+        global.__agTabletUi.showToast(res.mode === 'export' ? 'Yedek kaydedildi' : ((res.imported || 0) + ' sohbet aktarıldı'));
+      }
+    };
 
     function handleDockDirectoryPicked(pickedPath) {
       if (!pickedPath) return;
