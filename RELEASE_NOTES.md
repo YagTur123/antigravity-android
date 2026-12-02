@@ -1,3 +1,9 @@
+# Antigravity for Android v2.8.4 — Fix Termux Chat Index Path (`antigravity-app`)
+
+- **Termux Chat Index Fix:** Aligned `ChatTransferManager` and `agy-sync-apk` to `.gemini/antigravity-app` and `app_data_dir = 'antigravity-app'` (matching `--app_data_dir antigravity-app` on `language_server`), and serialized startup sync before `CoreServiceLauncher.start()` to eliminate SQLite WAL/SHM races.
+
+---
+
 # Antigravity for Android v2.8.3 — Microphone & Audio Capture Support
 
 - **Microphone & Voice Mode Access:** Added `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` permissions and WebView `onPermissionRequest` handling for `127.0.0.1`/`localhost` so voice dictation and audio capture work natively.

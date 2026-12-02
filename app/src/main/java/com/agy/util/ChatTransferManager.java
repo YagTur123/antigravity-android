@@ -45,7 +45,7 @@ public final class ChatTransferManager {
     }
 
     public static File getChatRoot(Context context) {
-        return new File(context.getFilesDir(), ".gemini/antigravity-app-standalone");
+        return new File(context.getFilesDir(), ".gemini/antigravity-app");
     }
 
     public static String autoSyncFromTermuxBridge(Context context) {
@@ -363,7 +363,7 @@ public final class ChatTransferManager {
     }
 
     private static void copyFileIfNewer(File src, File dst, int[] counts) throws Exception {
-        if (dst.exists() && dst.lastModified() >= src.lastModified() && dst.length() == src.length()) {
+        if (dst.exists() && dst.length() == src.length() && dst.lastModified() >= src.lastModified()) {
             counts[1]++;
             return;
         }

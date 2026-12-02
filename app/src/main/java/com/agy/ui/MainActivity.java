@@ -171,9 +171,7 @@ public class MainActivity extends Activity
 
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
         requestStoragePermissions();
-        runStartupTermuxAutoSync();
-
-        startCoreService();
+        runStartupTermuxAutoSyncAndStartCore();
     }
 
     private void startCoreService() {
@@ -634,28 +632,29 @@ public class MainActivity extends Activity
         handler.postDelayed(this::startCoreService, 500);
     }
 
-    private void runStartupTermuxAutoSync() {
+    private void runStartupTermuxAutoSyncAndStartCore() {
         new Thread(new Runnable() {
             @Override
             public void run() {
                 String json = com.agy.util.ChatTransferManager.autoSyncFromTermuxBridge(MainActivity.this);
                 Log.i(TAG, "startup termux auto-sync: " + json);
-                if (appLoaded && json.contains("\"imported\":") && !json.contains("\"imported\":0")) {
-                    handler.post(MainActivity.this::restartCoreSoft);
-                }
+                handler.post(MainActivity.this::startCoreService);
             }
         }).start();
     }
 
     public void syncFromTermuxShared() {
+        CoreServiceLauncher.stop(this);
         new Thread(new Runnable() {
             @Override
             public void run() {
+                try {
+                    Thread.sleep(400);
+                } catch (InterruptedException ignored) {
+                }
                 String json = com.agy.util.ChatTransferManager.autoSyncFromTermuxBridge(MainActivity.this);
                 deliverChatTransferResult(json);
-                if (json.contains("\"imported\":") && !json.contains("\"imported\":0")) {
-                    handler.postDelayed(MainActivity.this::restartCoreSoft, 700);
-                }
+                handler.postDelayed(MainActivity.this::restartCoreSoft, 300);
             }
         }).start();
     }
