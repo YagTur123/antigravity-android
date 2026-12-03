@@ -138,4 +138,18 @@ public final class UiBridge {
             com.agy.util.TaskNotifier.notifyIfBackground(host.getApplicationContext(), title, body);
         }
     }
+
+    public void requestIgnoreBatteryOptimizations() {
+        final MainActivity host = this.activityRef != null ? this.activityRef.get() : null;
+        if (host != null) {
+            host.runOnUiThread(host::requestIgnoreBatteryOptimizations);
+        }
+    }
+
+    public void restartCore() {
+        final MainActivity host = this.activityRef != null ? this.activityRef.get() : null;
+        if (host != null) {
+            host.runOnUiThread(host::restartCoreSoft);
+        }
+    }
 }

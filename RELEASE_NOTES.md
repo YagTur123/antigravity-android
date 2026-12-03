@@ -1,3 +1,10 @@
+# Antigravity for Android v2.9.2 — Native Settings Integration & Battery Exemption
+
+- **Zero Floating Phone Clutter:** Removed the floating `⋮` button and bottom sheet on phones for a 100% clean Antigravity UI.
+- **Native-Styled `Android` Settings Section:** Embedded AMOLED Black, Quick Slash Bar, Fullscreen, Input Mode (tablet), Termux/Folder/File Chat Sync, Backup, Background Notifications, Battery Optimization Exemption, Core Restart, and live `v2.37.0` Engine Status directly inside Antigravity's own Settings screen using its neutral design language.
+
+---
+
 # Antigravity for Android v2.9.1 — Background Voice & Stream Keepalive
 
 - **Background Voice & Audio Fix:** Removed `WebView.onPause()` / `pauseTimers()` in `WebViewLifecycle` and added `FOREGROUND_SERVICE_MICROPHONE` (`dataSync|microphone`) to `CoreServerService` so voice calls, mic capture, and agent streams stay alive in the background.

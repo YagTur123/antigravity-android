@@ -98,14 +98,7 @@ function installTabletDock(global, doc) {
         '#agy-chat-modal.light{background:#ffffff;color:#18181b;border:1px solid #e4e4e7;}' +
         '.agy-chat-btn{padding:10px 12px;border-radius:8px;border:1px solid rgba(128,128,128,0.35);background:transparent;color:inherit;font-size:13px;cursor:pointer;text-align:left;}' +
         '.agy-chat-btn:active{background:rgba(79,70,229,0.2);}' +
-        'html[data-agy-mode="phone"] #agy-dock-wrap{display:none !important;}' +
-        '#agy-phone-fab{position:fixed;top:8px;right:44px;z-index:2147482980;width:30px;height:30px;border-radius:999px;border:1px solid rgba(128,128,128,0.28);background:rgba(24,24,27,0.65);color:#f4f4f5;display:none;align-items:center;justify-content:center;cursor:pointer;opacity:0.65;backdrop-filter:blur(8px);padding:0;}' +
-        'html[data-agy-mode="phone"] #agy-phone-fab{display:flex;}' +
-        '#agy-phone-sheet-backdrop{position:fixed;inset:0;z-index:2147483100;background:rgba(0,0,0,0.52);display:none;align-items:flex-end;justify-content:center;font-family:system-ui,-apple-system,sans-serif;}' +
-        '#agy-phone-sheet-backdrop.open{display:flex;}' +
-        '#agy-phone-sheet{width:100%;max-width:480px;border-radius:16px 16px 0 0;padding:16px;box-shadow:0 -12px 32px rgba(0,0,0,0.4);display:flex;flex-direction:column;gap:8px;font-size:14px;}' +
-        '#agy-phone-sheet.dark{background:#18181b;color:#f4f4f5;border-top:1px solid #27272a;}' +
-        '#agy-phone-sheet.light{background:#ffffff;color:#18181b;border-top:1px solid #e4e4e7;}';
+        'html[data-agy-mode="phone"] #agy-dock-wrap{display:none !important;}';
       (doc.head || doc.documentElement).appendChild(style);
     }
 
@@ -479,7 +472,7 @@ function installTabletDock(global, doc) {
       modal.appendChild(title);
 
       var rows = [
-        ['App Sürümü', 'v2.9.0 (S25 & Tablet)'],
+        ['App Sürümü', 'v2.9.2 (S25 & Tablet)'],
         ['Core Motor', 'v2.37.0 (Local ARM64)'],
         ['Giriş Modu', st.mode.toUpperCase() + (st.compact ? ' • Kompakt' : '')],
         ['Ekran', global.innerWidth + ' x ' + global.innerHeight + ' px'],
@@ -617,72 +610,8 @@ function installTabletDock(global, doc) {
       }
     }
 
-    function togglePhoneSheet() {
-      var backdrop = doc.getElementById('agy-phone-sheet-backdrop');
-      if (!backdrop) {
-        backdrop = doc.createElement('div');
-        backdrop.id = 'agy-phone-sheet-backdrop';
-        backdrop.addEventListener('click', function (e) {
-          if (e.target === backdrop) backdrop.classList.remove('open');
-        });
-        (doc.body || doc.documentElement).appendChild(backdrop);
-      }
-      if (backdrop.classList.contains('open')) {
-        backdrop.classList.remove('open');
-        return;
-      }
-      backdrop.innerHTML = '';
-      var sheet = doc.createElement('div');
-      sheet.id = 'agy-phone-sheet';
-      sheet.className = isDark() ? 'dark' : 'light';
-
-      var hdr = doc.createElement('div');
-      hdr.style.cssText = 'font-weight:600;font-size:15px;margin-bottom:4px;';
-      hdr.textContent = 'Antigravity Mobil Menü';
-      sheet.appendChild(hdr);
-
-      function addSheetItem(label, fn) {
-        var b = doc.createElement('button');
-        b.type = 'button';
-        b.className = 'agy-chat-btn';
-        b.textContent = label;
-        b.addEventListener('click', function () {
-          backdrop.classList.remove('open');
-          fn();
-        });
-        sheet.appendChild(b);
-      }
-
-      addSheetItem('📁 Proje Klasörü (Workspace)', toggleWorkspaceModal);
-      addSheetItem('🔄 Eski Sohbetler & Yedek', toggleChatTransferModal);
-      addSheetItem('⚡ Motor Durumu (v2.37.0)', toggleStatusModal);
-      addSheetItem('🌙 AMOLED Siyah Değiştir', function () {
-        var ui = global.__agTabletUi;
-        if (ui) ui.setAmoled(!ui.getState().amoled);
-      });
-      addSheetItem('↻ Arayüzü Yenile', function () { global.location.reload(); });
-
-      backdrop.appendChild(sheet);
-      backdrop.classList.add('open');
-    }
-
-    function createPhoneFab() {
-      if (doc.getElementById('agy-phone-fab')) return;
-      var fab = doc.createElement('button');
-      fab.id = 'agy-phone-fab';
-      fab.type = 'button';
-      fab.title = 'Antigravity Menü';
-      fab.innerHTML = svgIcon('<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>');
-      fab.addEventListener('click', function (e) {
-        e.stopPropagation();
-        togglePhoneSheet();
-      });
-      (doc.body || doc.documentElement).appendChild(fab);
-    }
-
     function initDockAndBar() {
       createDock();
-      createPhoneFab();
       renderQuickBar();
     }
 

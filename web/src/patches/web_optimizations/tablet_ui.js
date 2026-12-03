@@ -213,11 +213,6 @@ function installTabletUi(global, doc) {
     }
 
     function handleBack() {
-      var phoneSheet = doc.getElementById('agy-phone-sheet-backdrop');
-      if (phoneSheet && phoneSheet.classList.contains('open')) {
-        phoneSheet.classList.remove('open');
-        return true;
-      }
       var chatModal = doc.getElementById('agy-chat-backdrop');
       if (chatModal && chatModal.classList.contains('open')) {
         chatModal.classList.remove('open');

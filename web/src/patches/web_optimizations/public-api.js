@@ -15,6 +15,7 @@ installGpu(doc);
 installKeyboard(global, doc);
 installTabletUi(global, doc);
 installTabletDock(global, doc);
+installAndroidSettings(global, doc);
 
 global.__agWebOptimizations = {
   installed: true,

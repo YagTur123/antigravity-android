@@ -143,6 +143,16 @@ public final class AndroidBridge {
         ui.notifyTaskComplete(title, body);
     }
 
+    @JavascriptInterface
+    public void requestIgnoreBatteryOptimizations() {
+        ui.requestIgnoreBatteryOptimizations();
+    }
+
+    @JavascriptInterface
+    public void restartCore() {
+        ui.restartCore();
+    }
+
     // Native-only helpers used while preparing the trusted app document.
     public boolean isEngineReady() {
         return engine.isReady();
