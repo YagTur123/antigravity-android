@@ -11,8 +11,9 @@ function installTabletUi(global, doc) {
     var OVERRIDE_KEY = 'ag_input_mode_override';
     var AUTOHIDE_KEY = 'ag_autohide_header';
     var AMOLED_KEY = 'ag_amoled_mode';
-    var VALID_MODES = { tablet: true, keyboard: true };
+    var VALID_MODES = { phone: true, tablet: true, keyboard: true };
     var MODE_LABELS = {
+      phone: 'Telefon Modu (Kompakt)',
       tablet: 'Tablet Modu (Parmak & S-Pen)',
       keyboard: 'Klavye Modu • 1:1 PC'
     };
@@ -55,8 +56,9 @@ function installTabletUi(global, doc) {
     }
 
     function resolveMode(env) {
-      if (VALID_MODES[modeOverride]) return modeOverride;
       if (env.dex || env.hardKeyboard) return 'keyboard';
+      if (env.phone) return 'phone';
+      if (VALID_MODES[modeOverride]) return modeOverride;
       if (lastPointerType === 'mouse') return 'keyboard';
       return 'tablet';
     }
@@ -93,7 +95,7 @@ function installTabletUi(global, doc) {
       }
       lastResolvedMode = mode;
 
-      if (!autoHideHeader || mode === 'keyboard') {
+      if (!autoHideHeader || mode === 'keyboard' || mode === 'phone') {
         setHeaderHidden(false);
       }
       try {
@@ -113,8 +115,13 @@ function installTabletUi(global, doc) {
         'html[data-agy-mode="tablet"] [class*="group-hover:opacity-100"],' +
         'html[data-agy-mode="tablet"] [class*="hover:opacity-100"]{opacity:0.84 !important;}' +
         'html[data-agy-mode="tablet"] [class*="group-hover:opacity-100"]:active{opacity:1 !important;}' +
-        'html[data-agy-mode="tablet"] pre{max-width:100%;overflow-x:auto;}' +
-        'html[data-agy-mode="tablet"] button,html[data-agy-mode="tablet"] [role="button"]{-webkit-user-select:none;user-select:none;}' +
+        'html[data-agy-mode="tablet"] pre,html[data-agy-mode="phone"] pre,html[data-agy-mode="phone"] code{max-width:100%;overflow-x:auto;}' +
+        'html[data-agy-mode="phone"] table{display:block;max-width:100%;overflow-x:auto;}' +
+        'html[data-agy-mode="phone"] *{-webkit-overflow-scrolling:touch;}' +
+        'html[data-agy-mode="phone"] [class*="group-hover:opacity-100"],html[data-agy-mode="phone"] [class*="hover:opacity-100"]{opacity:0.88 !important;}' +
+        'html[data-agy-mode="phone"] [class*="group-hover:opacity-100"]:active{opacity:1 !important;}' +
+        'html[data-agy-mode="phone"] aside,html[data-agy-mode="phone"] [data-sidebar]{max-width:82vw !important;}' +
+        'html[data-agy-mode="tablet"] button,html[data-agy-mode="tablet"] [role="button"],html[data-agy-mode="phone"] button,html[data-agy-mode="phone"] [role="button"]{-webkit-user-select:none;user-select:none;}' +
         'html[data-agy-compact="1"] aside,html[data-agy-compact="1"] [data-sidebar]{max-width:85vw !important;}' +
         'html[data-agy-amoled="1"],html[data-agy-amoled="1"] body,html[data-agy-amoled="1"] main,' +
         'html[data-agy-amoled="1"] aside,html[data-agy-amoled="1"] header,html[data-agy-amoled="1"] nav,' +
@@ -206,6 +213,11 @@ function installTabletUi(global, doc) {
     }
 
     function handleBack() {
+      var phoneSheet = doc.getElementById('agy-phone-sheet-backdrop');
+      if (phoneSheet && phoneSheet.classList.contains('open')) {
+        phoneSheet.classList.remove('open');
+        return true;
+      }
       var chatModal = doc.getElementById('agy-chat-backdrop');
       if (chatModal && chatModal.classList.contains('open')) {
         chatModal.classList.remove('open');

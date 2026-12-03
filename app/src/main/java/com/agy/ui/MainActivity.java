@@ -164,6 +164,7 @@ public class MainActivity extends Activity
 
         splash.installExitAnimation(this);
 
+        fullscreenMode = DesktopModePrefs.isTablet(this);
         if (fullscreenMode) {
             setFullscreen(true);
         }
@@ -274,6 +275,14 @@ public class MainActivity extends Activity
                         if (rootLayout == null) {
                             return;
                         }
+                        if (!fullscreenMode) {
+                            if (lastImeBottomInset != 0) {
+                                lastImeBottomInset = 0;
+                                rootLayout.setPadding(0, 0, 0, 0);
+                                rootLayout.requestLayout();
+                            }
+                            return;
+                        }
                         android.graphics.Rect r = new android.graphics.Rect();
                         rootLayout.getWindowVisibleDisplayFrame(r);
                         int screenHeight = getWindow().getDecorView().getHeight();
@@ -307,9 +316,11 @@ public class MainActivity extends Activity
                 && config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO;
         boolean multiWindow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode();
         int swDp = config.smallestScreenWidthDp;
+        boolean phone = !DesktopModePrefs.isTablet(this);
         return "{\"dex\":" + dex
                 + ",\"hardKeyboard\":" + hardKeyboard
                 + ",\"multiWindow\":" + multiWindow
+                + ",\"phone\":" + phone
                 + ",\"swDp\":" + swDp + "}";
     }
 

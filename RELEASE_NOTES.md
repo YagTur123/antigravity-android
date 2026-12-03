@@ -1,3 +1,10 @@
+# Antigravity for Android v2.9.0 — Galaxy S25 Compact Phone + Tablet Edition
+
+- **Galaxy S25 Phone Mode (`swDp < 600`):** Automatically disables S-Pen dock, keyboard shortcuts clutter, and aggressive immersive fullscreen (keeping status/nav bar safe for punch-hole cameras and native `adjustResize` IME without double padding).
+- **Compact Phone Bottom Sheet:** Added a minimal floating menu button (`⋮`) opening a thumb-friendly bottom sheet for Workspaces, Chat Import/Export, Engine HUD, and AMOLED Black.
+
+---
+
 # Antigravity for Android v2.8.4 — Fix Termux Chat Index Path (`antigravity-app`)
 
 - **Termux Chat Index Fix:** Aligned `ChatTransferManager` and `agy-sync-apk` to `.gemini/antigravity-app` and `app_data_dir = 'antigravity-app'` (matching `--app_data_dir antigravity-app` on `language_server`), and serialized startup sync before `CoreServiceLauncher.start()` to eliminate SQLite WAL/SHM races.
