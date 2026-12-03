@@ -1,19 +1,36 @@
 /**
- * patches/web_optimizations/android_settings.js - injects an "Android"
- * settings section directly into Antigravity's native Settings view using
- * the app's own neutral design language.
+ * patches/web_optimizations/android_settings.js - adds a dedicated "Android"
+ * tab inside Antigravity's native Settings navigation without polluting
+ * official tabs (Appearance, Notifications, Models, General, Account).
  */
 'use strict';
 
 function installAndroidSettings(global, doc) {
   try {
+    function isDark() {
+      try {
+        var bg = global.getComputedStyle(doc.documentElement).backgroundColor || '';
+        var m = bg.match(/\d+/g);
+        if (m && m.length >= 3) {
+          return (0.299 * +m[0] + 0.587 * +m[1] + 0.114 * +m[2]) < 128;
+        }
+      } catch (e) {}
+      return true;
+    }
+
     function injectStyles() {
       if (doc.getElementById('agy-native-settings-style')) return;
       var style = doc.createElement('style');
       style.id = 'agy-native-settings-style';
       style.textContent =
-        '#agy-native-settings-section{margin-top:24px;padding-top:20px;border-top:1px solid rgba(128,128,128,0.22);display:flex;flex-direction:column;gap:16px;color:inherit;font-family:inherit;}' +
-        '.agy-set-group{display:flex;flex-direction:column;gap:10px;}' +
+        '#agy-settings-nav-btn.agy-nav-active{background:rgba(128,128,128,0.2) !important;font-weight:600;}' +
+        '#agy-native-settings-pane{display:none;flex-direction:column;gap:16px;overflow-y:auto;padding:20px;box-sizing:border-box;z-index:2147482800;}' +
+        '#agy-native-settings-pane.open{display:flex;}' +
+        '#agy-native-settings-pane.dark{background:#09090b;color:#f4f4f5;}' +
+        '#agy-native-settings-pane.light{background:#ffffff;color:#18181b;}' +
+        '.agy-pane-hdr{display:flex;align-items:center;gap:10px;padding-bottom:12px;border-bottom:1px solid rgba(128,128,128,0.2);font-size:16px;font-weight:600;}' +
+        '.agy-pane-back{padding:4px 8px;border-radius:6px;border:1px solid rgba(128,128,128,0.28);background:transparent;color:inherit;font-size:12px;cursor:pointer;}' +
+        '.agy-set-group{display:flex;flex-direction:column;gap:8px;}' +
         '.agy-set-heading{font-size:13px;font-weight:600;letter-spacing:0.01em;opacity:0.9;}' +
         '.agy-set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid rgba(128,128,128,0.12);}' +
         '.agy-set-meta{display:flex;flex-direction:column;gap:2px;min-width:0;}' +
@@ -21,7 +38,7 @@ function installAndroidSettings(global, doc) {
         '.agy-set-desc{font-size:12px;opacity:0.62;line-height:1.35;}' +
         '.agy-sw{position:relative;width:36px;height:20px;border-radius:999px;border:1px solid rgba(128,128,128,0.35);background:rgba(128,128,128,0.22);cursor:pointer;flex-shrink:0;transition:background .15s,border-color .15s;padding:0;}' +
         '.agy-sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:999px;background:currentColor;opacity:0.85;transition:transform .15s;}' +
-        '.agy-sw.on{background:rgba(255,255,255,0.22);border-color:rgba(255,255,255,0.45);}' +
+        '.agy-sw.on{background:rgba(128,128,128,0.42);border-color:rgba(128,128,128,0.7);}' +
         '.agy-sw.on::after{transform:translateX(16px);opacity:1;}' +
         '.agy-set-actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:4px;}' +
         '.agy-set-btn{padding:6px 11px;border-radius:6px;border:1px solid rgba(128,128,128,0.28);background:transparent;color:inherit;font-size:12px;font-weight:500;cursor:pointer;}' +
@@ -76,29 +93,59 @@ function installAndroidSettings(global, doc) {
       return b;
     }
 
-    function buildSection() {
+    function closePane() {
+      var pane = doc.getElementById('agy-native-settings-pane');
+      if (pane) pane.classList.remove('open');
+      var navBtn = doc.getElementById('agy-settings-nav-btn');
+      if (navBtn) navBtn.classList.remove('agy-nav-active');
+    }
+
+    function openPane(settingsRoot, navList) {
+      injectStyles();
       var ui = global.__agTabletUi;
       var dock = global.__agTabletDock;
       var st = ui ? ui.getState() : { mode: 'phone', override: 'auto', autoHideHeader: true, amoled: false, env: {} };
       var isPhone = Boolean(st.env && st.env.phone);
 
-      var sec = doc.createElement('div');
-      sec.id = 'agy-native-settings-section';
+      var pane = doc.getElementById('agy-native-settings-pane');
+      if (!pane) {
+        pane = doc.createElement('div');
+        pane.id = 'agy-native-settings-pane';
+      }
+      pane.className = 'open ' + (isDark() ? 'dark' : 'light');
+      pane.innerHTML = '';
 
-      // 1. Appearance
+      var rect = settingsRoot ? settingsRoot.getBoundingClientRect() : { top: 0, left: 0, width: global.innerWidth, height: global.innerHeight };
+      var navRect = navList ? navList.getBoundingClientRect() : { right: 0, width: 0 };
+      var sideBySide = !isPhone && navRect.width > 0 && navRect.width < rect.width * 0.45;
+      var leftPos = sideBySide ? Math.round(navRect.right) : Math.round(rect.left);
+      var paneWidth = sideBySide ? Math.max(240, Math.round(rect.right - navRect.right)) : Math.round(rect.width);
+      pane.style.cssText = 'position:fixed;top:' + Math.round(rect.top) + 'px;left:' + leftPos + 'px;width:' + paneWidth + 'px;height:' + Math.round(rect.height) + 'px;';
+
+      var hdr = doc.createElement('div');
+      hdr.className = 'agy-pane-hdr';
+      var backBtn = doc.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className = 'agy-pane-back';
+      backBtn.textContent = '← Geri';
+      backBtn.addEventListener('click', closePane);
+      hdr.appendChild(backBtn);
+      var hdrTitle = doc.createElement('span');
+      hdrTitle.textContent = 'Android';
+      hdr.appendChild(hdrTitle);
+      pane.appendChild(hdr);
+
       var g1 = doc.createElement('div');
       g1.className = 'agy-set-group';
       var h1 = doc.createElement('div');
       h1.className = 'agy-set-heading';
-      h1.textContent = 'Android — Görünüm';
+      h1.textContent = 'Görünüm';
       g1.appendChild(h1);
-
       g1.appendChild(makeRow(
         'AMOLED Siyah (OLED)',
         'Karanlık temada arka planı saf #000000 siyaha çeker.',
         makeSwitch(Boolean(st.amoled), function (v) { if (ui) ui.setAmoled(v); })
       ));
-
       var qbOn = false;
       try { qbOn = global.localStorage.getItem('ag_quick_bar') === '1'; } catch (e) {}
       g1.appendChild(makeRow(
@@ -106,14 +153,12 @@ function installAndroidSettings(global, doc) {
         'Tek dokunuşla /plan, /goal, /grill-me, /compact ve Esc gönderir.',
         makeSwitch(qbOn, function (v) { if (dock && dock.setQuickBarVisible) dock.setQuickBarVisible(v); })
       ));
-
       var fsOn = Boolean(global.Android && global.Android.isFullscreen && global.Android.isFullscreen());
       g1.appendChild(makeRow(
         'Tam Ekran (Immersive)',
         'Durum ve navigasyon çubuklarını gizler.',
         makeSwitch(fsOn, function (v) { if (global.Android && global.Android.setFullscreen) global.Android.setFullscreen(v); })
       ));
-
       if (!isPhone) {
         var seg = doc.createElement('div');
         seg.className = 'agy-seg';
@@ -137,16 +182,14 @@ function installAndroidSettings(global, doc) {
           makeSwitch(Boolean(st.autoHideHeader), function (v) { if (ui) ui.setAutoHideHeader(v); })
         ));
       }
-      sec.appendChild(g1);
+      pane.appendChild(g1);
 
-      // 2. Chats & Workspace
       var g2 = doc.createElement('div');
       g2.className = 'agy-set-group';
       var h2 = doc.createElement('div');
       h2.className = 'agy-set-heading';
-      h2.textContent = 'Android — Sohbet & Proje';
+      h2.textContent = 'Sohbet & Proje';
       g2.appendChild(h2);
-
       var acts2 = doc.createElement('div');
       acts2.className = 'agy-set-actions';
       acts2.appendChild(makeBtn('Termux Senkronize Et', function () {
@@ -162,19 +205,18 @@ function installAndroidSettings(global, doc) {
         if (global.Android && global.Android.exportChatsBackup) global.Android.exportChatsBackup();
       }));
       acts2.appendChild(makeBtn('Proje Klasörü', function () {
+        closePane();
         if (dock && dock.toggleWorkspaceModal) dock.toggleWorkspaceModal();
       }));
       g2.appendChild(acts2);
-      sec.appendChild(g2);
+      pane.appendChild(g2);
 
-      // 3. Background & Engine
       var g3 = doc.createElement('div');
       g3.className = 'agy-set-group';
       var h3 = doc.createElement('div');
       h3.className = 'agy-set-heading';
-      h3.textContent = 'Android — Arka Plan & Motor';
+      h3.textContent = 'Arka Plan & Motor';
       g3.appendChild(h3);
-
       var bgNotify = true;
       try { bgNotify = global.localStorage.getItem('ag_bg_notify') !== '0'; } catch (e) {}
       g3.appendChild(makeRow(
@@ -184,9 +226,11 @@ function installAndroidSettings(global, doc) {
           try { global.localStorage.setItem('ag_bg_notify', v ? '1' : '0'); } catch (e) {}
         })
       ));
-
       var statusDesc = doc.createElement('span');
-      statusDesc.textContent = 'App v2.9.2 • Core v2.37.0 • Ölçülüyor...';
+      statusDesc.textContent = 'App v2.9.3 • Core v2.37.0 • Ölçülüyor...';
+      var statusRow = makeRow('Yerel Motor Durumu', '', null);
+      statusRow.querySelector('.agy-set-meta').appendChild(statusDesc);
+      g3.appendChild(statusRow);
       var acts3 = doc.createElement('div');
       acts3.className = 'agy-set-actions';
       acts3.appendChild(makeBtn('Pil Kısıtlamasını Kaldır', function () {
@@ -198,39 +242,66 @@ function installAndroidSettings(global, doc) {
         if (global.Android && global.Android.restartCore) global.Android.restartCore();
       }));
       acts3.appendChild(makeBtn('Arayüzü Yenile', function () { global.location.reload(); }));
-      g3.appendChild(makeRow('Yerel Motor Durumu', '', null));
-      g3.lastChild.querySelector('.agy-set-meta').appendChild(statusDesc);
       g3.appendChild(acts3);
-      sec.appendChild(g3);
+      pane.appendChild(g3);
+
+      (doc.body || doc.documentElement).appendChild(pane);
+
+      var navBtn = doc.getElementById('agy-settings-nav-btn');
+      if (navBtn) navBtn.classList.add('agy-nav-active');
 
       var t0 = Date.now();
       global.fetch(global.location.origin + '/', { method: 'HEAD', cache: 'no-store' })
         .then(function () {
-          statusDesc.textContent = 'App v2.9.2 • Core v2.37.0 • ' + (Date.now() - t0) + ' ms (Canlı)';
+          statusDesc.textContent = 'App v2.9.3 • Core v2.37.0 • ' + (Date.now() - t0) + ' ms (Canlı)';
         })
         .catch(function () {
-          statusDesc.textContent = 'App v2.9.2 • Core v2.37.0 • ' + (Date.now() - t0) + ' ms';
+          statusDesc.textContent = 'App v2.9.3 • Core v2.37.0 • ' + (Date.now() - t0) + ' ms';
         });
-
-      return sec;
     }
 
-    function tryInjectIntoSettings() {
-      if (doc.getElementById('agy-native-settings-section')) return;
-      var headings = doc.querySelectorAll('h1, h2, h3, [role="heading"]');
-      var anchor = null;
-      for (var i = 0; i < headings.length; i++) {
-        var txt = (headings[i].textContent || '').trim();
-        if (txt === 'Appearance' || txt === 'Notifications' || txt === 'Model Credits' || txt === 'General') {
-          anchor = headings[i];
-          break;
+    function tryInjectNavTab() {
+      if (doc.getElementById('agy-settings-nav-btn')) return;
+      var btns = doc.querySelectorAll('button, a, [role="tab"]');
+      var refBtn = null;
+      for (var i = 0; i < btns.length; i++) {
+        var txt = (btns[i].textContent || '').trim();
+        if (txt === 'Appearance' || txt === 'Notifications' || txt === 'Account' || txt === 'Models') {
+          var p = btns[i].parentElement;
+          if (p && p.querySelectorAll('button, a, [role="tab"]').length >= 2) {
+            refBtn = btns[i];
+            break;
+          }
         }
       }
-      if (!anchor) return;
-      var container = anchor.closest('[role="dialog"]') || anchor.closest('main') || anchor.parentElement;
-      if (!container) return;
+      if (!refBtn || !refBtn.parentElement) return;
+      var navList = refBtn.parentElement;
+      var settingsRoot = navList.closest('[role="dialog"]') || navList.closest('main') || navList.parentElement;
+
       injectStyles();
-      container.appendChild(buildSection());
+      var navBtn = doc.createElement('button');
+      navBtn.id = 'agy-settings-nav-btn';
+      navBtn.type = 'button';
+      navBtn.className = refBtn.className || '';
+      navBtn.innerHTML =
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-right:8px;">' +
+        '<rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>' +
+        '<span>Android</span>';
+
+      navBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        openPane(settingsRoot, navList);
+      });
+
+      if (!navList.dataset.agyBound) {
+        navList.dataset.agyBound = '1';
+        navList.addEventListener('click', function (ev) {
+          var clicked = ev.target && ev.target.closest ? ev.target.closest('button, a, [role="tab"]') : null;
+          if (clicked && clicked !== navBtn) closePane();
+        }, true);
+      }
+
+      navList.appendChild(navBtn);
     }
 
     var scanTimer = null;
@@ -239,8 +310,11 @@ function installAndroidSettings(global, doc) {
         if (!scanTimer) {
           scanTimer = setTimeout(function () {
             scanTimer = null;
-            tryInjectIntoSettings();
-          }, 300);
+            if (!doc.getElementById('agy-settings-nav-btn')) {
+              closePane();
+              tryInjectNavTab();
+            }
+          }, 250);
         }
       });
       var root = doc.body || doc.documentElement;

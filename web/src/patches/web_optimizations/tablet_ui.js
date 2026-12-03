@@ -213,6 +213,13 @@ function installTabletUi(global, doc) {
     }
 
     function handleBack() {
+      var androidPane = doc.getElementById('agy-native-settings-pane');
+      if (androidPane && androidPane.classList.contains('open')) {
+        androidPane.classList.remove('open');
+        var navBtn = doc.getElementById('agy-settings-nav-btn');
+        if (navBtn) navBtn.classList.remove('agy-nav-active');
+        return true;
+      }
       var chatModal = doc.getElementById('agy-chat-backdrop');
       if (chatModal && chatModal.classList.contains('open')) {
         chatModal.classList.remove('open');

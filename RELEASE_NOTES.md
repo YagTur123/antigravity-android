@@ -1,3 +1,9 @@
+# Antigravity for Android v2.9.3 — Dedicated `Android` Settings Tab
+
+- **Dedicated `Android` Settings Tab:** Moved all Android controls out of `Appearance`/`Notifications`/`Models` into their own dedicated **`Android`** tab inside Antigravity's Settings navigation (`← Geri` & Back-gesture aware).
+
+---
+
 # Antigravity for Android v2.9.2 — Native Settings Integration & Battery Exemption
 
 - **Zero Floating Phone Clutter:** Removed the floating `⋮` button and bottom sheet on phones for a 100% clean Antigravity UI.
