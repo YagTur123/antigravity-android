@@ -1,3 +1,9 @@
+# Antigravity for Android v2.9.1 — Background Voice & Stream Keepalive
+
+- **Background Voice & Audio Fix:** Removed `WebView.onPause()` / `pauseTimers()` in `WebViewLifecycle` and added `FOREGROUND_SERVICE_MICROPHONE` (`dataSync|microphone`) to `CoreServerService` so voice calls, mic capture, and agent streams stay alive in the background.
+
+---
+
 # Antigravity for Android v2.9.0 — Galaxy S25 Compact Phone + Tablet Edition
 
 - **Galaxy S25 Phone Mode (`swDp < 600`):** Automatically disables S-Pen dock, keyboard shortcuts clutter, and aggressive immersive fullscreen (keeping status/nav bar safe for punch-hole cameras and native `adjustResize` IME without double padding).
