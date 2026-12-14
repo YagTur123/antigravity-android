@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Antigravity Unified Hub</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <div id="drawerBackdrop" class="backdrop hidden" aria-hidden="true"></div>
+
+    <aside id="drawer" class="drawer" aria-label="Navigation & Sessions">
+      <div class="drawer-header">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <span class="brand-title">AGY Unified</span>
+        </div>
+        <button id="closeDrawerBtn" class="icon-btn mobile-only" type="button" aria-label="Close menu">✕</button>
+      </div>
+
+      <div class="drawer-actions">
+        <button id="newChatBtn" class="primary-btn full-width" type="button">
+          <span>＋</span> <span data-i18n="newChat">New Chat</span>
+        </button>
+      </div>
+
+      <div class="drawer-section">
+        <div class="section-label" data-i18n="workspace">Workspace</div>
+        <div class="workspace-row">
+          <span id="workspacePathLabel" class="workspace-path" title="">~</span>
+          <button id="pickFolderBtn" class="chip-btn" type="button" data-i18n="browse">Folder</button>
+        </div>
+      </div>
+
+      <div class="drawer-section sessions-section">
+        <div class="section-label" data-i18n="history">History</div>
+        <div id="sessionList" class="session-list" role="list"></div>
+      </div>
+
+      <div class="drawer-footer">
+        <div class="theme-row">
+          <span class="section-label" data-i18n="theme">Theme</span>
+          <div class="theme-pills" role="group" aria-label="Theme">
+            <button class="theme-pill" data-theme-choice="dark" type="button">Dark</button>
+            <button class="theme-pill" data-theme-choice="amoled" type="button">AMOLED</button>
+            <button class="theme-pill" data-theme-choice="light" type="button">Light</button>
+          </div>
+        </div>
+
+        <button id="cliStatusBtn" class="secondary-btn full-width" type="button">
+          <span>⚡</span> <span data-i18n="cliStatus">CLI & Mesh Status</span>
+        </button>
+
+        <button id="legacySwitchBtn" class="ghost-btn full-width" type="button">
+          <span>↩</span> <span data-i18n="legacyUi">Legacy AGY (Google UI)</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main-pane">
+      <header class="top-bar">
+        <button id="menuBtn" class="icon-btn" type="button" aria-label="Open menu">☰</button>
+
+        <div class="model-selector-wrap">
+          <button id="modelSelectorBtn" class="model-selector-btn" type="button" aria-haspopup="true" aria-expanded="false">
+            <span id="activeProviderDot" class="status-dot dot-warn"></span>
+            <span id="activeModelLabel" class="model-label">Claude Code · claude-sonnet-4-6</span>
+            <span class="caret">▾</span>
+          </button>
+
+          <div id="modelPopover" class="model-popover hidden" role="menu">
+            <div id="modelMenuContent" class="model-menu-content"></div>
+          </div>
+        </div>
+
+        <div class="top-actions">
+          <button id="statusBadgeBtn" class="icon-btn" type="button" title="CLI Status" aria-label="CLI Status">⚙</button>
+          <button id="topNewChatBtn" class="icon-btn" type="button" title="New Chat" aria-label="New Chat">＋</button>
+        </div>
+      </header>
+
+      <section id="chatStream" class="chat-stream" aria-live="polite">
+        <div id="emptyState" class="empty-state">
+          <div class="empty-badge">Multi-CLI + 3-Way MCP Mesh</div>
+          <h1 data-i18n="welcomeTitle">One Chat. Every CLI Agent.</h1>
+          <p data-i18n="welcomeSub">Switch seamlessly between Claude Code, OpenAI Codex, and Gemini CLI—or mention @all for Council mode.</p>
+          <div class="quick-prompts">
+            <button class="quick-card" data-prompt="@all Review this workspace architecture and suggest the top 3 improvements." type="button">
+              <strong>@all Council</strong>
+              <span data-i18n="quickCouncil">Compare all 3 models side-by-side</span>
+            </button>
+            <button class="quick-card" data-prompt="@claude Inspect the project layout and summarize the core modules." type="button">
+              <strong>@claude Architect</strong>
+              <span data-i18n="quickClaude">Deep codebase analysis & planning</span>
+            </button>
+            <button class="quick-card" data-prompt="@codex Check for bugs, edge cases, and write clean patches." type="button">
+              <strong>@codex Builder</strong>
+              <span data-i18n="quickCodex">Targeted implementation & fixes</span>
+            </button>
+          </div>
+        </div>
+        <div id="messagesContainer" class="messages-container"></div>
+      </section>
+
+      <footer class="composer-wrap">
+        <div class="mention-bar">
+          <button class="mention-chip" data-mention="@claude " type="button">@claude</button>
+          <button class="mention-chip" data-mention="@codex " type="button">@codex</button>
+          <button class="mention-chip" data-mention="@gemini " type="button">@gemini</button>
+          <button class="mention-chip" data-mention="@all " type="button">@all</button>
+          <button id="councilModeBtn" class="council-toggle" type="button" title="Council mode: Parallel or Sequential">
+            <span id="councilModeLabel">Parallel</span>
+          </button>
+        </div>
+
+        <div class="composer-box">
+          <textarea
+            id="promptInput"
+            class="prompt-input"
+            rows="1"
+            placeholder="Message or @mention (@codex, @claude, @gemini, @all)..."
+            autocomplete="off"
+            autocorrect="on"
+            spellcheck="true"
+          ></textarea>
+          <div class="composer-buttons">
+            <button id="regenBtn" class="icon-btn subtle hidden" type="button" title="Regenerate" aria-label="Regenerate">↻</button>
+            <button id="stopBtn" class="stop-btn hidden" type="button" data-i18n="stop">Stop</button>
+            <button id="sendBtn" class="send-btn" type="button" aria-label="Send">↑</button>
+          </div>
+        </div>
+      </footer>
+    </main>
+
+    <div id="statusModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="statusModalTitle">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="statusModalTitle" data-i18n="cliStatus">CLI & Mesh Status</h2>
+          <button id="closeModalBtn" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <div id="statusModalBody" class="modal-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

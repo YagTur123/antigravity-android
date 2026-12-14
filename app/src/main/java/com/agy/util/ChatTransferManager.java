@@ -15,6 +15,7 @@ import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.text.SimpleDateFormat;
@@ -33,6 +34,8 @@ public final class ChatTransferManager {
 
     private static final String TAG = "ChatTransferManager";
     public static final String SHARED_SYNC_DIR = "/storage/emulated/0/AntigravitySync";
+    private static final int MAX_ZIP_ENTRIES = 5000;
+    private static final long MAX_ZIP_BYTES = 512L * 1024 * 1024;
     private static final AtomicBoolean busy = new AtomicBoolean(false);
     private static final String[] CORE_SUBDIRS = {
             "conversations", "brain", "annotations", "mcp", "skills", "rules", "knowledge", "workflows", "plugins"
@@ -113,11 +116,12 @@ public final class ChatTransferManager {
             for (String fname : CORE_FILES) {
                 File f = new File(srcDir, fname);
                 if (f.isFile() && !isSecurityBlockedRelPath(fname)) {
+                    File dest = new File(targetRoot, fname);
                     if ("conversation_summaries.db".equals(fname)) {
-                        new File(targetRoot, "conversation_summaries.db-wal").delete();
-                        new File(targetRoot, "conversation_summaries.db-shm").delete();
+                        copyDbIfNewerAtomic(f, dest, targetRoot, counts);
+                    } else {
+                        copyFileIfNewer(f, dest, counts);
                     }
-                    copyFileIfNewer(f, new File(targetRoot, fname), counts);
                 }
             }
 
@@ -184,9 +188,19 @@ public final class ChatTransferManager {
                      ZipInputStream zis = new ZipInputStream(new BufferedInputStream(raw))) {
                     ZipEntry entry;
                     byte[] buf = new byte[16384];
+                    int entryCount = 0;
+                    long totalBytes = 0L;
                     while ((entry = zis.getNextEntry()) != null) {
+                        if (++entryCount > MAX_ZIP_ENTRIES) {
+                            return errorJson("Zip arşivi çok fazla dosya içeriyor (limit: " + MAX_ZIP_ENTRIES + ").");
+                        }
                         if (entry.isDirectory()) {
                             continue;
+                        }
+                        long declaredSize = entry.getSize();
+                        if (declaredSize > MAX_ZIP_BYTES
+                                || (declaredSize > 0 && totalBytes > MAX_ZIP_BYTES - declaredSize)) {
+                            return errorJson("Zip arşivi maksimum boyut sınırını (512 MB) aşıyor.");
                         }
                         String rel = entry.getName().replace('\\', '/');
                         while (rel.startsWith("/")) {
@@ -219,10 +233,28 @@ public final class ChatTransferManager {
                         if (parent != null && !parent.exists()) {
                             parent.mkdirs();
                         }
-                        try (OutputStream out = new BufferedOutputStream(new FileOutputStream(dest))) {
-                            int len;
-                            while ((len = zis.read(buf)) > 0) {
-                                out.write(buf, 0, len);
+                        File tmpDest = new File(parent, dest.getName() + ".tmp");
+                        boolean moved = false;
+                        try {
+                            try (OutputStream out = new BufferedOutputStream(new FileOutputStream(tmpDest))) {
+                                int len;
+                                while ((len = zis.read(buf)) > 0) {
+                                    totalBytes += len;
+                                    if (totalBytes > MAX_ZIP_BYTES) {
+                                        return errorJson("Zip arşivi maksimum boyut sınırını (512 MB) aşıyor.");
+                                    }
+                                    out.write(buf, 0, len);
+                                }
+                            }
+                            if ("conversation_summaries.db".equals(rel)) {
+                                new File(targetRoot, "conversation_summaries.db-wal").delete();
+                                new File(targetRoot, "conversation_summaries.db-shm").delete();
+                            }
+                            renameAtomic(tmpDest, dest);
+                            moved = true;
+                        } finally {
+                            if (!moved && tmpDest.exists()) {
+                                tmpDest.delete();
                             }
                         }
                         counts[0]++;
@@ -275,6 +307,7 @@ public final class ChatTransferManager {
         if (!busy.compareAndSet(false, true)) {
             return errorJson("Başka bir sohbet aktarımı devam ediyor.");
         }
+        File outZip = null;
         try {
             JSONObject res = new JSONObject();
             File targetRoot = getChatRoot(context);
@@ -290,7 +323,7 @@ public final class ChatTransferManager {
                 dlDir.mkdirs();
             }
             String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
-            File outZip = new File(dlDir, "antigravity-chats-" + stamp + ".zip");
+            outZip = new File(dlDir, "antigravity-chats-" + stamp + ".zip");
             int[] fileCount = new int[]{0};
 
             try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(outZip)))) {
@@ -320,6 +353,9 @@ public final class ChatTransferManager {
             res.put("mode", "export");
             return res.toString();
         } catch (Throwable t) {
+            if (outZip != null && outZip.exists()) {
+                outZip.delete();
+            }
             Log.e(TAG, "exportToZip failed", t);
             return errorJson(t.getMessage());
         } finally {
@@ -333,14 +369,20 @@ public final class ChatTransferManager {
         }
         String lower = relPath.toLowerCase(Locale.US).replace('\\', '/');
         if (lower.equals(".gemini/jetski-standalone-oauth-token")
-                || lower.startsWith("plugin_data/")
-                || lower.equals("plugin_data")
                 || lower.startsWith(".gemini/antigravity/plugin_data")
-                || lower.startsWith(".gemini/antigravity-app/plugin_data")
-                || lower.startsWith(".keys/")
-                || lower.startsWith(".ssh/")
-                || lower.startsWith(".android/")) {
+                || lower.startsWith(".gemini/antigravity-app/plugin_data")) {
             return true;
+        }
+        String[] segments = lower.split("/");
+        for (String seg : segments) {
+            if (seg.equals(".keys")
+                    || seg.equals(".ssh")
+                    || seg.equals(".android")
+                    || seg.equals("plugin_data")
+                    || seg.equals("..")
+                    || seg.equals(".")) {
+                return true;
+            }
         }
         int slash = lower.lastIndexOf('/');
         String base = slash >= 0 ? lower.substring(slash + 1) : lower;
@@ -435,19 +477,71 @@ public final class ChatTransferManager {
         counts[0]++;
     }
 
+    private static void copyDbIfNewerAtomic(File src, File dst, File targetRoot, int[] counts) throws Exception {
+        if (dst.exists() && dst.length() == src.length() && dst.lastModified() >= src.lastModified()) {
+            counts[1]++;
+            return;
+        }
+        File parent = dst.getParentFile();
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs();
+        }
+        File tmp = new File(parent, dst.getName() + ".tmp");
+        boolean moved = false;
+        try {
+            copyRawToFile(src, tmp);
+            new File(targetRoot, "conversation_summaries.db-wal").delete();
+            new File(targetRoot, "conversation_summaries.db-shm").delete();
+            renameAtomic(tmp, dst);
+            moved = true;
+            counts[0]++;
+        } finally {
+            if (!moved && tmp.exists()) {
+                tmp.delete();
+            }
+        }
+    }
+
     private static void copyRaw(File src, File dst) throws Exception {
         File parent = dst.getParentFile();
         if (parent != null && !parent.exists()) {
             parent.mkdirs();
         }
+        File tmp = new File(parent, dst.getName() + ".tmp");
+        boolean moved = false;
+        try {
+            copyRawToFile(src, tmp);
+            renameAtomic(tmp, dst);
+            moved = true;
+        } finally {
+            if (!moved && tmp.exists()) {
+                tmp.delete();
+            }
+        }
+    }
+
+    private static void copyRawToFile(File src, File dst) throws Exception {
         try (InputStream in = new BufferedInputStream(new FileInputStream(src));
-             OutputStream out = new BufferedOutputStream(new FileOutputStream(dst))) {
+             FileOutputStream fos = new FileOutputStream(dst);
+             OutputStream out = new BufferedOutputStream(fos)) {
             byte[] buf = new byte[16384];
             int len;
             while ((len = in.read(buf)) > 0) {
                 out.write(buf, 0, len);
             }
+            out.flush();
+            fos.getFD().sync();
         }
+    }
+
+    private static void renameAtomic(File tmp, File dst) throws IOException {
+        if (tmp.renameTo(dst)) {
+            return;
+        }
+        if ((!dst.exists() || dst.delete()) && tmp.renameTo(dst)) {
+            return;
+        }
+        throw new IOException("Atomic rename failed: " + dst.getName());
     }
 
     private static void zipDir(File dir, String base, ZipOutputStream zos, int[] count) throws Exception {

@@ -8,7 +8,7 @@ import java.util.Locale;
 
 /**
  * Persists and resolves the user's UI language preference
- * ("auto", "en", "es", "ru", "ar", "zh-cn", "zh-tw")
+ * ("auto", "en", "es", "tr", "ru", "ar", "zh-cn", "zh-tw")
  * across both the Web UI and native Android overlays/notifications.
  */
 public final class AppLanguageManager {
@@ -23,10 +23,13 @@ public final class AppLanguageManager {
         if (mode == null) {
             return "auto";
         }
-        String m = mode.trim().toLowerCase(Locale.US).replace('_', '-');
-        if ("en".equals(m) || "es".equals(m) || "ru".equals(m) || "ar".equals(m)
+        String m = mode.trim().toLowerCase(Locale.ROOT).replace('_', '-');
+        if ("en".equals(m) || "es".equals(m) || "tr".equals(m) || "ru".equals(m) || "ar".equals(m)
                 || "zh-cn".equals(m) || "zh-tw".equals(m) || "auto".equals(m)) {
             return m;
+        }
+        if (m.startsWith("tr")) {
+            return "tr";
         }
         if (m.startsWith("ru")) {
             return "ru";
@@ -79,12 +82,15 @@ public final class AppLanguageManager {
             Locale loc = Locale.getDefault();
             String sys = loc.getLanguage();
             if (sys != null) {
-                String lower = sys.trim().toLowerCase(Locale.US);
+                String lower = sys.trim().toLowerCase(Locale.ROOT);
                 if (lower.startsWith("ar")) {
                     return "ar";
                 }
                 if (lower.startsWith("es")) {
                     return "es";
+                }
+                if (lower.startsWith("tr")) {
+                    return "tr";
                 }
                 if (lower.startsWith("ru")) {
                     return "ru";
@@ -117,22 +123,38 @@ public final class AppLanguageManager {
         return "ar".equals(resolveLanguage(context));
     }
 
+    public static boolean isTurkish(Context context) {
+        return "tr".equals(resolveLanguage(context));
+    }
+
     public static String tr(Context context, String en, String es, String ar) {
-        return tr(context, en, es, ar, en, en, en);
+        return tr(context, en, es, ar, en, en, en, en);
     }
 
     public static String tr(Context context, String en, String es, String ar, String zhCn, String zhTw) {
-        return tr(context, en, es, ar, zhCn, zhTw, en);
+        return tr(context, en, es, ar, zhCn, zhTw, en, en);
     }
 
     public static String tr(Context context, String en, String es, String ar,
                             String zhCn, String zhTw, String ru) {
+        return tr(context, en, es, ar, zhCn, zhTw, ru, en);
+    }
+
+    public static String trWithTurkish(Context context, String en, String tr, String es, String ar) {
+        return tr(context, en, es, ar, en, en, en, tr);
+    }
+
+    public static String tr(Context context, String en, String es, String ar,
+                            String zhCn, String zhTw, String ru, String tr) {
         String lang = resolveLanguage(context);
         if ("ar".equals(lang)) {
             return ar;
         }
         if ("es".equals(lang)) {
             return es;
+        }
+        if ("tr".equals(lang)) {
+            return tr != null ? tr : en;
         }
         if ("ru".equals(lang)) {
             return ru != null ? ru : en;

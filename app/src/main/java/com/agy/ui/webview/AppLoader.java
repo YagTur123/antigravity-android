@@ -7,18 +7,25 @@ import android.util.Log;
 import android.webkit.WebView;
 
 import com.agy.bridge.AndroidBridge;
+import com.agy.core.CoreRuntimeState;
+import com.agy.install.WebAssetsInstaller;
 import com.agy.theme.ThemeManager;
 import com.agy.util.AssetReader;
+import com.agy.util.IoUtil;
+
+import java.io.File;
+import java.io.FileInputStream;
 
 /**
- * Loads our asset UI (assets/web/index.html) with the app config injected ahead
- * of every app script, based at the core's https origin so relative assets and
- * ConnectRPC are same-origin.
+ * Loads our asset UI (assets/web/index.html or unified-ui/index.html) with the
+ * app config and capability-wrapped {@code window.Android} injected ahead of
+ * every app script, origin-locked to the active loopback server.
  */
 public final class AppLoader {
 
     private static final String TAG = "WebViewHost";
     private static final String APP_ASSET = "web/index.html";
+    private static final String UNIFIED_ASSET = "web/unified-ui/index.html";
     private static final String CACHE_PREFS = "agy_webview_cache";
     private static final String KEY_LAST_CLEAR_STAMP = "last_clear_stamp";
 
@@ -27,31 +34,64 @@ public final class AppLoader {
 
     public static void load(Context context, WebView webView, ThemeManager theme,
                             AndroidBridge bridge) {
+        if (theme != null) {
+            theme.applyToWebView(webView);
+        }
+        String hostTheme = resolveHostTheme(theme);
+
+        if (CoreRuntimeState.UI_MODE_UNIFIED.equals(CoreRuntimeState.effectiveUiMode)
+                && CoreRuntimeState.hubPort > 0) {
+            String unifiedHtml = readUnifiedIndexHtml(context);
+            if (unifiedHtml != null) {
+                int hubPort = CoreRuntimeState.hubPort;
+                String hubToken = CoreRuntimeState.hubToken != null ? CoreRuntimeState.hubToken : "";
+                String origin = "http://127.0.0.1:" + hubPort + "/";
+                String historyUrl = origin + "?hostTheme=" + hostTheme;
+                clearCacheOncePerInstall(context, webView);
+                webView.loadDataWithBaseURL(origin,
+                        AppHtmlInjector.injectUnified(unifiedHtml, bridge, theme, hubToken),
+                        "text/html", "UTF-8", historyUrl);
+                return;
+            }
+            Log.w(TAG, "unified-ui/index.html unreadable; falling back to legacy UI");
+        }
+
         String html = AssetReader.readString(context, APP_ASSET);
         if (html == null) {
             Log.e(TAG, "cannot read " + APP_ASSET + "; UI not loaded");
             return;
         }
         int port = bridge.getEnginePort();
-        // Paint the WebView in the persisted theme BEFORE loading so any frame
-        // shown under the fading splash matches the in-app background (no
-        // white/dark mismatch flash).
-        if (theme != null) {
-            theme.applyToWebView(webView);
-        }
-        String hostTheme;
-        if (theme != null && theme.mode() == com.agy.theme.ThemeColors.MODE_DARK) {
-            hostTheme = "dark";
-        } else if (theme != null && theme.mode() == com.agy.theme.ThemeColors.MODE_LIGHT) {
-            hostTheme = "light";
-        } else {
-            hostTheme = "system";
-        }
         String origin = "https://127.0.0.1:" + port + "/";
         String historyUrl = origin + "?hostTheme=" + hostTheme + "&wsTransport=3";
         clearCacheOncePerInstall(context, webView);
         webView.loadDataWithBaseURL(origin, AppHtmlInjector.inject(html, bridge, theme),
                 "text/html", "UTF-8", historyUrl);
+    }
+
+    private static String readUnifiedIndexHtml(Context context) {
+        if (context != null) {
+            File extracted = WebAssetsInstaller.uiIndex(context);
+            if (extracted.isFile() && extracted.canRead()) {
+                try (FileInputStream in = new FileInputStream(extracted)) {
+                    return IoUtil.readAll(in, "UTF-8");
+                } catch (Exception e) {
+                    Log.w(TAG, "cannot read extracted unified-ui/index.html: " + e.getMessage());
+                }
+            }
+            return AssetReader.readString(context, UNIFIED_ASSET);
+        }
+        return null;
+    }
+
+    private static String resolveHostTheme(ThemeManager theme) {
+        if (theme != null && theme.mode() == com.agy.theme.ThemeColors.MODE_DARK) {
+            return "dark";
+        }
+        if (theme != null && theme.mode() == com.agy.theme.ThemeColors.MODE_LIGHT) {
+            return "light";
+        }
+        return "system";
     }
 
     /**

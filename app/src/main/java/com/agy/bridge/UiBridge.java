@@ -155,4 +155,11 @@ public final class UiBridge {
             host.runOnUiThread(host::restartCoreSoft);
         }
     }
+
+    public void setUiMode(final String mode) {
+        final MainActivity host = this.activity;
+        if (host != null) {
+            host.runOnUiThread(() -> host.switchUiMode(mode));
+        }
+    }
 }

@@ -8,6 +8,9 @@
 
 function installTabletUi(global, doc) {
   try {
+    if (!global || !doc) return;
+    if (global.__agTabletUi && global.__agTabletUi._installed) return;
+
     var OVERRIDE_KEY = 'ag_input_mode_override';
     var AUTOHIDE_KEY = 'ag_autohide_header';
     var AMOLED_KEY = 'ag_amoled_mode';
@@ -28,6 +31,14 @@ function installTabletUi(global, doc) {
     var headerEl = null;
     var headerHidden = false;
     var toastTimer = null;
+    var isComposing = false;
+    var stateRafId = 0;
+    var stateTimerId = 0;
+    var checkTimer = null;
+    var taskObserver = null;
+    var vvTimerId = null;
+    var scrollInstalled = false;
+    var tornDown = false;
 
     function callNative(name) {
       var a = global.Android;
@@ -70,9 +81,9 @@ function installTabletUi(global, doc) {
     }
 
     function resolveMode(env) {
+      if (VALID_MODES[modeOverride]) return modeOverride;
       if (env.dex || env.hardKeyboard) return 'keyboard';
       if (env.phone) return 'phone';
-      if (VALID_MODES[modeOverride]) return modeOverride;
       if (lastPointerType === 'mouse') return 'keyboard';
       return 'tablet';
     }
@@ -179,51 +190,62 @@ function installTabletUi(global, doc) {
       else el.classList.remove('agy-header-hidden');
     }
 
+    function onRevealPointerDown() {
+      setHeaderHidden(false);
+    }
+
+    function onDocScroll(ev) {
+      if (!autoHideHeader) return;
+      var mode = doc.documentElement.dataset.agyMode;
+      if (mode === 'keyboard') return;
+      var target = ev.target;
+      if (!target || target === doc) return;
+      if (!target.scrollHeight || target.scrollHeight <= target.clientHeight + 80) return;
+      var st = target.scrollTop;
+      if (typeof st !== 'number') return;
+      var delta = st - lastScrollTop;
+      lastScrollTop = st;
+      if (st > 40 && delta > 28 && !headerHidden) {
+        setHeaderHidden(true);
+      } else if ((delta < -12 || st <= 12) && headerHidden) {
+        setHeaderHidden(false);
+      }
+    }
+
     function installScrollAutoHide() {
+      if (tornDown) return;
       var reveal = doc.getElementById('agy-top-reveal');
       if (!reveal) {
         reveal = doc.createElement('div');
         reveal.id = 'agy-top-reveal';
-        reveal.addEventListener('pointerdown', function () {
-          setHeaderHidden(false);
-        }, { passive: true });
+        reveal.addEventListener('pointerdown', onRevealPointerDown, { passive: true });
         (doc.body || doc.documentElement).appendChild(reveal);
       }
+      if (!scrollInstalled) {
+        scrollInstalled = true;
+        doc.addEventListener('scroll', onDocScroll, { capture: true, passive: true });
+      }
+    }
 
-      doc.addEventListener('scroll', function (ev) {
-        if (!autoHideHeader) return;
-        var mode = doc.documentElement.dataset.agyMode;
-        if (mode === 'keyboard') return;
-        var target = ev.target;
-        if (!target || target === doc) return;
-        if (!target.scrollHeight || target.scrollHeight <= target.clientHeight + 80) return;
-        var st = target.scrollTop;
-        if (typeof st !== 'number') return;
-        var delta = st - lastScrollTop;
-        lastScrollTop = st;
-        if (st > 40 && delta > 28 && !headerHidden) {
-          setHeaderHidden(true);
-        } else if ((delta < -12 || st <= 12) && headerHidden) {
-          setHeaderHidden(false);
+    function onVisualViewportResize() {
+      try {
+        var vv = global.visualViewport;
+        if (vv && global.innerHeight - vv.height > 120) {
+          var active = doc.activeElement;
+          if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) {
+            if (vvTimerId) clearTimeout(vvTimerId);
+            vvTimerId = setTimeout(function () {
+              vvTimerId = null;
+              try { active.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+            }, 80);
+          }
         }
-      }, { capture: true, passive: true });
+      } catch (e) {}
     }
 
     function installKeyboardComposerGuard() {
       if (!global.visualViewport) return;
-      global.visualViewport.addEventListener('resize', function () {
-        try {
-          var vv = global.visualViewport;
-          if (global.innerHeight - vv.height > 120) {
-            var active = doc.activeElement;
-            if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) {
-              setTimeout(function () {
-                try { active.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
-              }, 80);
-            }
-          }
-        } catch (e) {}
-      }, { passive: true });
+      global.visualViewport.addEventListener('resize', onVisualViewportResize, { passive: true });
     }
 
     function handleBack() {
@@ -268,6 +290,9 @@ function installTabletUi(global, doc) {
       }
       var active = doc.activeElement;
       if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) {
+        if (isComposing) {
+          return true;
+        }
         try { active.blur(); return true; } catch (e) {}
       }
       return false;
@@ -277,10 +302,10 @@ function installTabletUi(global, doc) {
       if (typeof global.MutationObserver !== 'function') return;
       var wasGenerating = false;
       var genStartMs = 0;
-      var checkTimer = null;
 
       function check() {
         checkTimer = null;
+        if (tornDown) return;
         var stopBtn = doc.querySelector('button[aria-label*="Stop" i], button[aria-label*="Cancel" i], button[title*="Stop" i]');
         var isGen = Boolean(stopBtn);
         if (isGen && !wasGenerating) {
@@ -297,11 +322,34 @@ function installTabletUi(global, doc) {
         }
       }
 
-      var obs = new global.MutationObserver(function () {
-        if (!checkTimer) checkTimer = setTimeout(check, 1500);
+      taskObserver = new global.MutationObserver(function () {
+        if (!checkTimer && !tornDown) checkTimer = setTimeout(check, 1500);
       });
       var target = doc.body || doc.documentElement;
-      if (target) obs.observe(target, { childList: true, subtree: true });
+      if (target) taskObserver.observe(target, { childList: true, subtree: true });
+    }
+
+    function onCompositionStart() {
+      isComposing = true;
+    }
+
+    function onCompositionEnd() {
+      isComposing = false;
+    }
+
+    function scheduleApplyState() {
+      if (tornDown || stateRafId || stateTimerId) return;
+      if (typeof global.requestAnimationFrame === 'function') {
+        stateRafId = global.requestAnimationFrame(function () {
+          stateRafId = 0;
+          if (!tornDown) applyState();
+        });
+      } else {
+        stateTimerId = global.setTimeout(function () {
+          stateTimerId = 0;
+          if (!tornDown) applyState();
+        }, 16);
+      }
     }
 
     loadPrefs();
@@ -336,13 +384,66 @@ function installTabletUi(global, doc) {
     }
 
     doc.addEventListener('pointerdown', handlePointerSignal, { capture: true, passive: true });
+    doc.addEventListener('compositionstart', onCompositionStart, { capture: true, passive: true });
+    doc.addEventListener('compositionend', onCompositionEnd, { capture: true, passive: true });
+    doc.addEventListener('focusout', onCompositionEnd, { capture: true, passive: true });
 
-    global.addEventListener('resize', applyState, { passive: true });
-    global.addEventListener('orientationchange', applyState, { passive: true });
+    global.addEventListener('resize', scheduleApplyState, { passive: true });
+    global.addEventListener('orientationchange', scheduleApplyState, { passive: true });
     global.__agOnInputEnvChanged = applyState;
     global.__agHandleBack = handleBack;
 
+    function teardown() {
+      if (tornDown) return;
+      tornDown = true;
+      if (stateRafId && typeof global.cancelAnimationFrame === 'function') {
+        global.cancelAnimationFrame(stateRafId);
+        stateRafId = 0;
+      }
+      if (stateTimerId) {
+        global.clearTimeout(stateTimerId);
+        stateTimerId = 0;
+      }
+      if (toastTimer) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
+      if (vvTimerId) {
+        clearTimeout(vvTimerId);
+        vvTimerId = null;
+      }
+      if (checkTimer) {
+        clearTimeout(checkTimer);
+        checkTimer = null;
+      }
+      if (taskObserver) {
+        try { taskObserver.disconnect(); } catch (e) {}
+        taskObserver = null;
+      }
+      if (scrollInstalled) {
+        doc.removeEventListener('scroll', onDocScroll, true);
+        scrollInstalled = false;
+      }
+      var reveal = doc.getElementById('agy-top-reveal');
+      if (reveal) reveal.removeEventListener('pointerdown', onRevealPointerDown);
+      if (global.visualViewport) {
+        global.visualViewport.removeEventListener('resize', onVisualViewportResize);
+      }
+      doc.removeEventListener('DOMContentLoaded', installScrollAutoHide);
+      doc.removeEventListener('pointerdown', handlePointerSignal, true);
+      doc.removeEventListener('compositionstart', onCompositionStart, true);
+      doc.removeEventListener('compositionend', onCompositionEnd, true);
+      doc.removeEventListener('focusout', onCompositionEnd, true);
+      global.removeEventListener('resize', scheduleApplyState);
+      global.removeEventListener('orientationchange', scheduleApplyState);
+      if (global.__agOnInputEnvChanged === applyState) global.__agOnInputEnvChanged = undefined;
+      if (global.__agHandleBack === handleBack) global.__agHandleBack = undefined;
+      if (global.__agTabletUi) global.__agTabletUi._installed = false;
+    }
+
     global.__agTabletUi = {
+      _installed: true,
+      teardown: teardown,
       getState: function () {
         var env = readEnv();
         var mode = resolveMode(env);

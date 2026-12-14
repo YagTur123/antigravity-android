@@ -229,11 +229,19 @@ public final class AndroidBridge {
 
     @JavascriptInterface
     public int getEnginePort() {
+        if (com.agy.core.CoreRuntimeState.UI_MODE_UNIFIED.equals(com.agy.core.CoreRuntimeState.effectiveUiMode)
+                && com.agy.core.CoreRuntimeState.hubPort > 0) {
+            return com.agy.core.CoreRuntimeState.hubPort;
+        }
         return engine.getPort();
     }
 
     @JavascriptInterface
     public String getEngineBaseUrl() {
+        if (com.agy.core.CoreRuntimeState.UI_MODE_UNIFIED.equals(com.agy.core.CoreRuntimeState.effectiveUiMode)
+                && com.agy.core.CoreRuntimeState.hubPort > 0) {
+            return "http://127.0.0.1:" + com.agy.core.CoreRuntimeState.hubPort;
+        }
         return engine.getBaseUrl();
     }
 
@@ -484,6 +492,29 @@ public final class AndroidBridge {
         if (!isAuthorized(authToken)) return false;
         com.agy.core.PowerPrefs.save(appContext, keepAwakeAlways, stopOnSwipe, idleTimeoutMinutes);
         com.agy.core.CoreServerService.notifyPowerStateChanged();
+        return true;
+    }
+
+    @JavascriptInterface
+    public String getUiMode() {
+        return com.agy.core.CoreRuntimeState.loadRequestedUiMode(appContext);
+    }
+
+    @JavascriptInterface
+    public boolean setUiModeAuth(String authToken, String mode) {
+        if (!isAuthorized(authToken)) return false;
+        if (mode == null) return false;
+        String clean = mode.trim().toLowerCase(java.util.Locale.US);
+        if (!com.agy.core.CoreRuntimeState.UI_MODE_UNIFIED.equals(clean)
+                && !com.agy.core.CoreRuntimeState.UI_MODE_LEGACY.equals(clean)) {
+            return false;
+        }
+        com.agy.core.CoreRuntimeState.saveRequestedUiMode(appContext, clean);
+        if (MainActivity.activeActivity != null) {
+            ui.setUiMode(clean);
+        } else {
+            com.agy.core.CoreServerService.requestRelaunch(appContext);
+        }
         return true;
     }
 

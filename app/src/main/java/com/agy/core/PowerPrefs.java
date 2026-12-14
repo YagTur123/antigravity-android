@@ -56,7 +56,8 @@ public final class PowerPrefs {
     }
 
     public static int clampIdleMinutes(int minutes) {
-        if (minutes <= 0) return 0;
+        if (minutes < 0) return DEFAULT_IDLE_TIMEOUT_MINUTES;
+        if (minutes == 0) return 0;
         if (minutes <= 5) return 5;
         if (minutes <= 15) return 15;
         if (minutes <= 30) return 30;

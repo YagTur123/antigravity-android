@@ -1,0 +1,442 @@
+#!/data/user/0/com.agy/files/usr/bin/node
+'use strict';
+
+/**
+ * agy-mesh-mcp — Lightweight single-file stdio MCP server (JSON-RPC 2.0)
+ * exposing ask_codex, ask_claude, and ask_gemini for 3-way CLI agent mesh.
+ *
+ * Enforces AGY_MESH_DEPTH <= 2 to prevent infinite agent recursion loops,
+ * uses shell-injection-free child_process.spawn, and cleanly terminates
+ * child processes on timeout or disconnect.
+ */
+
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const readline = require('node:readline');
+
+const MAX_MESH_DEPTH = 2;
+const DEFAULT_TIMEOUT_MS = clampTimeout(process.env.AGY_MESH_TIMEOUT_MS, 120000);
+const PREFIX_BIN = '/data/user/0/com.agy/files/usr/bin';
+
+const args = process.argv.slice(2);
+let callerName = 'unknown';
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--caller' && i + 1 < args.length) {
+    callerName = String(args[++i] || 'unknown');
+  }
+}
+
+const activeChildren = new Set();
+
+function clampTimeout(raw, fallback) {
+  const n = Number.parseInt(String(raw ?? ''), 10);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(Math.max(n, 1000), 600000);
+}
+
+function buildChildEnv(nextDepth) {
+  const env = { ...process.env };
+  const curPath = env.PATH || '';
+  if (!curPath.split(':').includes(PREFIX_BIN)) {
+    env.PATH = curPath ? `${PREFIX_BIN}:${curPath}` : PREFIX_BIN;
+  }
+  env.AGY_MESH_DEPTH = String(nextDepth);
+  env.AGY_MESH_CALLER = callerName;
+  return env;
+}
+
+function resolveBin(name) {
+  const pathEntries = (process.env.PATH || '').split(':').filter(Boolean);
+  if (!pathEntries.includes(PREFIX_BIN)) {
+    pathEntries.unshift(PREFIX_BIN);
+  }
+  for (const dir of pathEntries) {
+    const candidate = path.join(dir, name);
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      return candidate;
+    } catch {
+      // continue searching PATH
+    }
+  }
+  return name;
+}
+
+function resolveCwd(rawCwd) {
+  if (typeof rawCwd === 'string' && rawCwd.trim()) {
+    const target = path.resolve(rawCwd.trim());
+    try {
+      if (fs.statSync(target).isDirectory()) {
+        return target;
+      }
+    } catch {
+      // fallback to process.cwd()
+    }
+  }
+  return process.cwd();
+}
+
+function killChildTree(child) {
+  if (!child || child.killed) return;
+  try {
+    child.kill('SIGTERM');
+  } catch {
+    return;
+  }
+  const timer = setTimeout(() => {
+    try {
+      if (!child.killed) child.kill('SIGKILL');
+    } catch {
+      // already exited
+    }
+  }, 2000);
+  if (typeof timer.unref === 'function') timer.unref();
+}
+
+function extractCliResponse(toolName, stdoutText) {
+  const lines = stdoutText.split(/\r?\n/);
+  const chunks = [];
+  let fallbackResult = '';
+  let sawJson = false;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    let obj;
+    try {
+      obj = JSON.parse(line);
+      sawJson = true;
+    } catch {
+      continue;
+    }
+    if (!obj || typeof obj !== 'object') continue;
+
+    if (toolName === 'ask_codex') {
+      if (obj.type === 'item.completed' && obj.item) {
+        if (obj.item.type === 'agent_message' && typeof obj.item.text === 'string') {
+          chunks.push(obj.item.text);
+        }
+      } else if (typeof obj.text === 'string' && obj.type === 'message') {
+        chunks.push(obj.text);
+      }
+    } else if (toolName === 'ask_claude') {
+      if (
+        obj.type === 'stream_event' &&
+        obj.event &&
+        obj.event.type === 'content_block_delta' &&
+        obj.event.delta &&
+        typeof obj.event.delta.text === 'string'
+      ) {
+        chunks.push(obj.event.delta.text);
+      } else if (obj.type === 'assistant' && obj.message && Array.isArray(obj.message.content)) {
+        for (const block of obj.message.content) {
+          if (block && block.type === 'text' && typeof block.text === 'string') {
+            fallbackResult = fallbackResult ? `${fallbackResult}\n${block.text}` : block.text;
+          }
+        }
+      } else if (obj.type === 'result' && typeof obj.result === 'string' && obj.result) {
+        fallbackResult = obj.result;
+      }
+    } else if (toolName === 'ask_gemini') {
+      if (obj.type === 'message' && obj.role === 'assistant' && typeof obj.content === 'string') {
+        chunks.push(obj.content);
+      } else if (typeof obj.response === 'string') {
+        fallbackResult = obj.response;
+      }
+    }
+  }
+
+  if (chunks.length > 0) {
+    return chunks.join('').trim();
+  }
+  if (fallbackResult) {
+    return fallbackResult.trim();
+  }
+  if (!sawJson) {
+    return stdoutText.trim();
+  }
+  return stdoutText.trim();
+}
+
+function buildCommandSpec(toolName, prompt, model, cwd) {
+  const cleanModel = typeof model === 'string' && model.trim() ? model.trim() : '';
+  if (toolName === 'ask_codex') {
+    const cliArgs = ['exec', '--json', '--skip-git-repo-check', '-C', cwd];
+    if (cleanModel) cliArgs.push('-m', cleanModel);
+    cliArgs.push('-');
+    return { bin: 'codex', args: cliArgs, stdinText: prompt };
+  }
+  if (toolName === 'ask_claude') {
+    const cliArgs = ['-p', '--verbose', '--output-format', 'stream-json'];
+    if (cleanModel) cliArgs.push('--model', cleanModel);
+    return { bin: 'claude', args: cliArgs, stdinText: prompt };
+  }
+  if (toolName === 'ask_gemini') {
+    const cliArgs = ['-p', prompt, '--output-format', 'stream-json'];
+    if (cleanModel) cliArgs.push('-m', cleanModel);
+    return { bin: 'gemini', args: cliArgs, stdinText: null };
+  }
+  throw new Error(`Unknown tool: ${toolName}`);
+}
+
+function runAgentTool(toolName, toolArgs) {
+  return new Promise((resolve) => {
+    const currentDepth = Number.parseInt(process.env.AGY_MESH_DEPTH || '0', 10) || 0;
+    if (currentDepth >= MAX_MESH_DEPTH) {
+      resolve({
+        isError: true,
+        text: `AGY_MESH_DEPTH limit reached (${currentDepth} >= ${MAX_MESH_DEPTH}). Refusing recursive ${toolName} call from caller '${callerName}'.`,
+      });
+      return;
+    }
+
+    const prompt = typeof toolArgs?.prompt === 'string' ? toolArgs.prompt.trim() : '';
+    if (!prompt) {
+      resolve({
+        isError: true,
+        text: `Missing required non-empty 'prompt' argument for ${toolName}.`,
+      });
+      return;
+    }
+
+    const cwd = resolveCwd(toolArgs?.cwd);
+    const timeoutMs = clampTimeout(toolArgs?.timeoutMs, DEFAULT_TIMEOUT_MS);
+    const spec = buildCommandSpec(toolName, prompt, toolArgs?.model, cwd);
+    const binPath = resolveBin(spec.bin);
+
+    let settled = false;
+    let timedOut = false;
+    let stdout = '';
+    let stderr = '';
+
+    const child = spawn(binPath, spec.args, {
+      cwd,
+      env: buildChildEnv(currentDepth + 1),
+      shell: false,
+      stdio: [spec.stdinText !== null ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+    });
+    activeChildren.add(child);
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killChildTree(child);
+    }, timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      activeChildren.delete(child);
+      resolve(result);
+    };
+
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+
+    child.on('error', (err) => {
+      const hint =
+        err.code === 'ENOENT'
+          ? `CLI '${spec.bin}' is not installed or not in PATH.`
+          : `Failed to spawn '${spec.bin}': ${err.message}`;
+      finish({ isError: true, text: hint });
+    });
+
+    child.on('close', (code, signal) => {
+      if (timedOut) {
+        finish({
+          isError: true,
+          text: `${toolName} timed out after ${Math.round(timeoutMs / 1000)}s.`,
+        });
+        return;
+      }
+      const parsed = extractCliResponse(toolName, stdout);
+      if (code !== 0) {
+        const errMsg = parsed || stderr.trim() || `${spec.bin} exited with code ${code}${signal ? ` (${signal})` : ''}`;
+        finish({ isError: true, text: errMsg });
+        return;
+      }
+      finish({
+        isError: false,
+        text: parsed || '(no output)',
+      });
+    });
+
+    if (spec.stdinText !== null && child.stdin) {
+      child.stdin.on('error', () => {});
+      child.stdin.end(spec.stdinText);
+    }
+  });
+}
+
+const TOOLS = [
+  {
+    name: 'ask_codex',
+    description: 'Delegate a coding, debugging, or review prompt to OpenAI Codex CLI.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'Prompt to send to Codex CLI.' },
+        model: { type: 'string', description: 'Optional Codex model override (e.g. gpt-5.4).' },
+        cwd: { type: 'string', description: 'Optional working directory path.' },
+      },
+      required: ['prompt'],
+    },
+  },
+  {
+    name: 'ask_claude',
+    description: 'Delegate an architecture, reasoning, or coding prompt to Anthropic Claude Code CLI.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'Prompt to send to Claude Code CLI.' },
+        model: { type: 'string', description: 'Optional Claude model override (e.g. claude-sonnet-4-6).' },
+        cwd: { type: 'string', description: 'Optional working directory path.' },
+      },
+      required: ['prompt'],
+    },
+  },
+  {
+    name: 'ask_gemini',
+    description: 'Delegate a research, analysis, or coding prompt to Google Gemini CLI.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'Prompt to send to Gemini CLI.' },
+        model: { type: 'string', description: 'Optional Gemini model override (e.g. gemini-2.5-pro).' },
+        cwd: { type: 'string', description: 'Optional working directory path.' },
+      },
+      required: ['prompt'],
+    },
+  },
+];
+
+function sendMessage(msg) {
+  process.stdout.write(`${JSON.stringify(msg)}\n`);
+}
+
+function sendResult(id, result) {
+  sendMessage({ jsonrpc: '2.0', id, result });
+}
+
+function sendError(id, code, message, data) {
+  const err = { code, message };
+  if (data !== undefined) err.data = data;
+  sendMessage({ jsonrpc: '2.0', id, error: err });
+}
+
+async function handleRequest(msg) {
+  if (!msg || typeof msg !== 'object') {
+    return;
+  }
+  const hasId = Object.prototype.hasOwnProperty.call(msg, 'id') && msg.id !== undefined && msg.id !== null;
+  const method = msg.method;
+
+  if (typeof method !== 'string') {
+    if (hasId) sendError(msg.id, -32600, 'Invalid Request: missing method');
+    return;
+  }
+
+  // Notifications carry no id and must not receive a JSON-RPC response.
+  if (!hasId) {
+    return;
+  }
+
+  if (method === 'initialize') {
+    const requestedVersion =
+      msg.params && typeof msg.params.protocolVersion === 'string'
+        ? msg.params.protocolVersion
+        : '2024-11-05';
+    sendResult(msg.id, {
+      protocolVersion: requestedVersion,
+      capabilities: {
+        tools: { listChanged: false },
+      },
+      serverInfo: {
+        name: 'agy-mesh-mcp',
+        version: '1.0.0',
+      },
+    });
+    return;
+  }
+
+  if (method === 'ping') {
+    sendResult(msg.id, {});
+    return;
+  }
+
+  if (method === 'tools/list') {
+    sendResult(msg.id, { tools: TOOLS });
+    return;
+  }
+
+  if (method === 'tools/call') {
+    const toolName = msg.params && typeof msg.params.name === 'string' ? msg.params.name : '';
+    const toolArgs = (msg.params && typeof msg.params.arguments === 'object' && msg.params.arguments) || {};
+    if (!TOOLS.some((t) => t.name === toolName)) {
+      sendError(msg.id, -32602, `Unknown tool: ${toolName}`);
+      return;
+    }
+    try {
+      const outcome = await runAgentTool(toolName, toolArgs);
+      sendResult(msg.id, {
+        content: [{ type: 'text', text: outcome.text }],
+        isError: Boolean(outcome.isError),
+      });
+    } catch (err) {
+      sendResult(msg.id, {
+        content: [{ type: 'text', text: err?.message || String(err) }],
+        isError: true,
+      });
+    }
+    return;
+  }
+
+  sendError(msg.id, -32601, `Method not found: ${method}`);
+}
+
+function cleanupAndExit(code) {
+  for (const child of activeChildren) {
+    killChildTree(child);
+  }
+  process.exit(code);
+}
+
+process.on('SIGTERM', () => cleanupAndExit(0));
+process.on('SIGINT', () => cleanupAndExit(0));
+
+const rl = readline.createInterface({
+  input: process.stdin,
+  crlfDelay: Infinity,
+});
+
+rl.on('line', (line) => {
+  const trimmed = line.trim();
+  if (!trimmed) return;
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch (err) {
+    sendError(null, -32700, 'Parse error', err?.message);
+    return;
+  }
+  handleRequest(parsed).catch((err) => {
+    if (parsed && parsed.id !== undefined && parsed.id !== null) {
+      sendError(parsed.id, -32603, err?.message || 'Internal error');
+    }
+  });
+});
+
+rl.on('close', () => {
+  for (const child of activeChildren) {
+    killChildTree(child);
+  }
+});

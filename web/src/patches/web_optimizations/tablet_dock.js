@@ -6,6 +6,9 @@
 
 function installTabletDock(global, doc) {
   try {
+    if (!global || !doc) return;
+    if (global.__agTabletDock && global.__agTabletDock._installed) return;
+
     var DOCK_HIDDEN_KEY = 'ag_dock_hidden';
     var WORKSPACES_KEY = 'ag_recent_workspaces';
     var QUICK_BAR_KEY = 'ag_quick_bar';
@@ -13,6 +16,14 @@ function installTabletDock(global, doc) {
       '/storage/emulated/0',
       '/data/data/com.termux/files/home'
     ];
+    var isComposing = false;
+    var pendingSlashTimer = null;
+    var activeDirRestore = null;
+    var activeDirTimer = null;
+    var statusPingCtrl = null;
+    var statusPingTimer = null;
+    var spenNearTimer = null;
+    var tornDown = false;
 
     function callNative(name) {
       var a = global.Android;
@@ -42,16 +53,38 @@ function installTabletDock(global, doc) {
       return 'v2.40.1';
     }
 
+    function parseBgDark(el) {
+      if (!el) return null;
+      var bg = global.getComputedStyle(el).backgroundColor || '';
+      var m = bg.match(/rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?/i);
+      if (!m) return null;
+      var alpha = 1;
+      if (m[4] !== undefined) {
+        alpha = m[4].indexOf('%') !== -1 ? (parseFloat(m[4]) / 100) : parseFloat(m[4]);
+      }
+      if (isNaN(alpha) || alpha <= 0.05) return null;
+      return (0.299 * parseFloat(m[1]) + 0.587 * parseFloat(m[2]) + 0.114 * parseFloat(m[3])) < 128;
+    }
+
     function isDark() {
       try {
-        var bg = global.getComputedStyle(doc.documentElement).backgroundColor || '';
-        var m = bg.match(/\d+/g);
-        if (m && m.length >= 3) {
-          var lum = (0.299 * +m[0] + 0.587 * +m[1] + 0.114 * +m[2]);
-          return lum < 128;
-        }
+        var htmlDark = parseBgDark(doc.documentElement);
+        if (htmlDark !== null) return htmlDark;
+        var bodyDark = parseBgDark(doc.body);
+        if (bodyDark !== null) return bodyDark;
+        if (global.__AG_RESOLVED_THEME__) return global.__AG_RESOLVED_THEME__ === 'dark';
+        if (doc.documentElement && doc.documentElement.classList && doc.documentElement.classList.contains('dark')) return true;
       } catch (e) {}
       return true;
+    }
+
+    function safeCopyText(text) {
+      try {
+        if (global.navigator && global.navigator.clipboard && typeof global.navigator.clipboard.writeText === 'function') {
+          var p = global.navigator.clipboard.writeText(text);
+          if (p && typeof p.catch === 'function') p.catch(function () {});
+        }
+      } catch (e) {}
     }
 
     function getWorkspaces() {
@@ -178,8 +211,8 @@ function installTabletDock(global, doc) {
       });
       // Desktop Mode
       addBtn('Desktop Mode (Ctrl+Shift+D)', '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>', function () {
-        if (global.Android && typeof global.Android.isDesktopMode === 'function' && typeof global.Android.setDesktopMode === 'function') {
-          global.Android.setDesktopMode(!global.Android.isDesktopMode());
+        if (hasNative('isDesktopMode') && hasNative('setDesktopMode')) {
+          callNative('setDesktopMode', !callNative('isDesktopMode'));
           global.location.reload();
         }
       });
@@ -199,7 +232,6 @@ function installTabletDock(global, doc) {
       wrap.appendChild(handle);
       wrap.appendChild(panel);
 
-      var spenNearTimer = null;
       function openDock() {
         panel.className = isDark() ? 'dark' : 'light';
         wrap.classList.add('open');
@@ -208,24 +240,39 @@ function installTabletDock(global, doc) {
         wrap.classList.add('spen-near');
         if (spenNearTimer) clearTimeout(spenNearTimer);
         spenNearTimer = setTimeout(function () {
+          spenNearTimer = null;
           if (!wrap.classList.contains('open')) {
             wrap.classList.remove('spen-near');
           }
         }, 4000);
       }
 
-      doc.addEventListener('pointermove', function (e) {
+      function onDocPointerMove(e) {
         if (e && e.pointerType === 'pen') showSpenNear();
-      }, { capture: true, passive: true });
-      doc.addEventListener('pointerdown', function (e) {
+      }
+
+      function onDocPointerDown(e) {
         if (e && e.pointerType === 'pen') showSpenNear();
-        if (!wrap.classList.contains('open')) return;
-        var t = e.target;
-        if (wrap.contains(t)) return;
+        var t = e && e.target;
         var pop = doc.getElementById('agy-mode-popover');
-        if (pop && pop.contains(t)) return;
-        wrap.classList.remove('open');
-      }, { capture: true, passive: true });
+        if (pop && pop.classList.contains('open')) {
+          if (!pop.contains(t) && !wrap.contains(t)) {
+            pop.classList.remove('open');
+          }
+        }
+        if (wrap.classList.contains('open')) {
+          if (!wrap.contains(t) && !(pop && pop.contains(t))) {
+            wrap.classList.remove('open');
+          }
+        }
+      }
+
+      doc.addEventListener('pointermove', onDocPointerMove, { capture: true, passive: true });
+      doc.addEventListener('pointerdown', onDocPointerDown, { capture: true, passive: true });
+      wrap._agyCleanupListeners = function () {
+        doc.removeEventListener('pointermove', onDocPointerMove, true);
+        doc.removeEventListener('pointerdown', onDocPointerDown, true);
+      };
 
       handle.addEventListener('pointerenter', function (e) {
         if (e && e.pointerType === 'pen') openDock();
@@ -296,7 +343,7 @@ function installTabletDock(global, doc) {
         row.appendChild(span);
         row.addEventListener('click', function () {
           if (global.__APP_CONFIG__) global.__APP_CONFIG__.workspaceRoot = path;
-          try { if (global.navigator && global.navigator.clipboard) global.navigator.clipboard.writeText(path); } catch (e) {}
+          safeCopyText(path);
           try { doc.dispatchEvent(new CustomEvent('agy:workspace-selected', { detail: { path: path } })); } catch (e) {}
           backdrop.classList.remove('open');
         });
@@ -330,12 +377,33 @@ function installTabletDock(global, doc) {
         pickBtn.type = 'button';
         pickBtn.textContent = '📁 Android Klasör Seç';
         pickBtn.addEventListener('click', function () {
+          if (activeDirRestore) activeDirRestore();
           var prevCb = global.__onDirectoryPicked;
-          global.__onDirectoryPicked = function (pickedPath) {
-            global.__onDirectoryPicked = prevCb;
-            handleDockDirectoryPicked(pickedPath);
+          var wrapped;
+          var restore = function () {
+            if (activeDirTimer) {
+              clearTimeout(activeDirTimer);
+              activeDirTimer = null;
+            }
+            if (global.__onDirectoryPicked === wrapped) {
+              global.__onDirectoryPicked = prevCb;
+            }
+            if (activeDirRestore === restore) {
+              activeDirRestore = null;
+            }
           };
-          callNative('openDirectoryPicker');
+          wrapped = function (pickedPath) {
+            restore();
+            try { handleDockDirectoryPicked(pickedPath); } catch (e) {}
+          };
+          activeDirRestore = restore;
+          global.__onDirectoryPicked = wrapped;
+          activeDirTimer = setTimeout(restore, 120000);
+          try {
+            callNative('openDirectoryPicker');
+          } catch (e) {
+            restore();
+          }
         });
         modal.appendChild(pickBtn);
       }
@@ -422,6 +490,50 @@ function installTabletDock(global, doc) {
       try { return global.localStorage.getItem(QUICK_BAR_KEY) === '1'; } catch (e) { return false; }
     }
 
+    function performInsertSlash(el, cmd) {
+      if (!el || !doc.contains(el)) return;
+      el.focus();
+      if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+        var val = el.value || '';
+        var start = typeof el.selectionStart === 'number' ? el.selectionStart : val.length;
+        var end = typeof el.selectionEnd === 'number' ? el.selectionEnd : start;
+        var needSpace = start > 0 && !/\s$/.test(val.slice(0, start));
+        var insertText = (needSpace ? ' ' : '') + cmd + ' ';
+        if (typeof el.setRangeText === 'function') {
+          el.setRangeText(insertText, start, end, 'end');
+        } else {
+          var proto = el.tagName === 'INPUT'
+            ? (global.HTMLInputElement && global.HTMLInputElement.prototype)
+            : (global.HTMLTextAreaElement && global.HTMLTextAreaElement.prototype);
+          var desc = proto && Object.getOwnPropertyDescriptor(proto, 'value');
+          var next = val.slice(0, start) + insertText + val.slice(end);
+          if (desc && desc.set) desc.set.call(el, next);
+          else el.value = next;
+          if (typeof el.setSelectionRange === 'function') {
+            var pos = start + insertText.length;
+            el.setSelectionRange(pos, pos);
+          }
+        }
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      } else if (el.isContentEditable) {
+        try {
+          var sel = global.getSelection && global.getSelection();
+          if (sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)) {
+            doc.execCommand('insertText', false, cmd + ' ');
+          } else {
+            var range = doc.createRange();
+            range.selectNodeContents(el);
+            range.collapse(false);
+            if (sel) {
+              sel.removeAllRanges();
+              sel.addRange(range);
+            }
+            doc.execCommand('insertText', false, cmd + ' ');
+          }
+        } catch (e) {}
+      }
+    }
+
     function insertSlashCommand(cmd) {
       if (cmd === 'Esc') {
         try {
@@ -430,21 +542,32 @@ function installTabletDock(global, doc) {
         return;
       }
       var el = doc.activeElement;
-      if (!el || (el.tagName !== 'TEXTAREA' && !el.isContentEditable)) {
+      if (!el || (el.tagName !== 'TEXTAREA' && el.tagName !== 'INPUT' && !el.isContentEditable)) {
         el = doc.querySelector('textarea, [contenteditable="true"]');
       }
       if (!el) return;
-      el.focus();
-      if (el.tagName === 'TEXTAREA') {
-        var proto = global.HTMLTextAreaElement && global.HTMLTextAreaElement.prototype;
-        var desc = proto && Object.getOwnPropertyDescriptor(proto, 'value');
-        var next = (el.value ? el.value + ' ' : '') + cmd + ' ';
-        if (desc && desc.set) desc.set.call(el, next);
-        else el.value = next;
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-      } else {
-        try { doc.execCommand('insertText', false, cmd + ' '); } catch (e) {}
+      if (isComposing) {
+        if (pendingSlashTimer) {
+          clearTimeout(pendingSlashTimer);
+          pendingSlashTimer = null;
+        }
+        var fired = false;
+        var runAfter = function () {
+          if (fired) return;
+          fired = true;
+          doc.removeEventListener('compositionend', runAfter, true);
+          if (pendingSlashTimer) {
+            clearTimeout(pendingSlashTimer);
+            pendingSlashTimer = null;
+          }
+          isComposing = false;
+          performInsertSlash(el, cmd);
+        };
+        doc.addEventListener('compositionend', runAfter, true);
+        pendingSlashTimer = setTimeout(runAfter, 160);
+        return;
       }
+      performInsertSlash(el, cmd);
     }
 
     function renderQuickBar() {
@@ -507,25 +630,60 @@ function installTabletDock(global, doc) {
       rows.forEach(function (r) {
         var row = doc.createElement('div');
         row.className = 'agy-st-row';
-        row.innerHTML = '<span style="opacity:0.7;">' + r[0] + '</span><strong>' + r[1] + '</strong>';
+        var labelSpan = doc.createElement('span');
+        labelSpan.style.opacity = '0.7';
+        labelSpan.textContent = r[0];
+        var valStrong = doc.createElement('strong');
+        valStrong.textContent = String(r[1]);
+        row.appendChild(labelSpan);
+        row.appendChild(valStrong);
         modal.appendChild(row);
       });
 
       var pingRow = doc.createElement('div');
       pingRow.className = 'agy-st-row';
-      pingRow.innerHTML = '<span style="opacity:0.7;">Yerel Ping</span><strong id="agy-ping-val">Ölçülüyor...</strong>';
+      var pingLbl = doc.createElement('span');
+      pingLbl.style.opacity = '0.7';
+      pingLbl.textContent = 'Yerel Ping';
+      var pingVal = doc.createElement('strong');
+      pingVal.id = 'agy-ping-val';
+      pingVal.textContent = 'Ölçülüyor...';
+      pingRow.appendChild(pingLbl);
+      pingRow.appendChild(pingVal);
       modal.appendChild(pingRow);
 
       backdrop.appendChild(modal);
       backdrop.classList.add('open');
 
+      if (statusPingTimer) {
+        clearTimeout(statusPingTimer);
+        statusPingTimer = null;
+      }
+      if (statusPingCtrl) {
+        try { statusPingCtrl.abort(); } catch (e) {}
+        statusPingCtrl = null;
+      }
       var t0 = Date.now();
-      global.fetch(global.location.origin + '/', { method: 'HEAD', cache: 'no-store' })
+      var ctrl = typeof global.AbortController === 'function' ? new global.AbortController() : null;
+      statusPingCtrl = ctrl;
+      var fetchOpts = { method: 'HEAD', cache: 'no-store' };
+      if (ctrl) {
+        fetchOpts.signal = ctrl.signal;
+        statusPingTimer = setTimeout(function () {
+          statusPingTimer = null;
+          try { ctrl.abort(); } catch (e) {}
+        }, 3000);
+      }
+      global.fetch(global.location.origin + '/', fetchOpts)
         .then(function () {
+          if (statusPingTimer) { clearTimeout(statusPingTimer); statusPingTimer = null; }
+          if (statusPingCtrl === ctrl) statusPingCtrl = null;
           var el = doc.getElementById('agy-ping-val');
           if (el) el.textContent = (Date.now() - t0) + ' ms (Canlı)';
         })
         .catch(function () {
+          if (statusPingTimer) { clearTimeout(statusPingTimer); statusPingTimer = null; }
+          if (statusPingCtrl === ctrl) statusPingCtrl = null;
           var el = doc.getElementById('agy-ping-val');
           if (el) el.textContent = (Date.now() - t0) + ' ms';
         });
@@ -599,27 +757,40 @@ function installTabletDock(global, doc) {
       backdrop.classList.add('open');
     }
 
-    global.__onChatTransferDone = function (res) {
+    var prevTransferCb = (typeof global.__onChatTransferDone === 'function' && !global.__onChatTransferDone.__agyDockWrapped)
+      ? global.__onChatTransferDone
+      : null;
+
+    function onChatTransferDoneHandler(rawRes) {
+      var res = rawRes;
+      if (typeof res === 'string') {
+        try { res = JSON.parse(res); } catch (e) { res = null; }
+      }
       var stEl = doc.getElementById('agy-chat-status');
       if (!res || !res.ok) {
-        var errMsg = (res && res.error) ? res.error : 'İşlem başarısız.';
+        var errMsg = (res && res.error) ? String(res.error) : 'İşlem başarısız.';
         if (stEl) stEl.textContent = 'Hata: ' + errMsg;
         if (global.__agTabletUi && typeof global.__agTabletUi.showToast === 'function') {
           global.__agTabletUi.showToast(errMsg);
         }
-        return;
-      }
-      var msg;
-      if (res.mode === 'export') {
-        msg = 'Yedek kaydedildi (' + (res.files || 0) + ' dosya): ' + (res.path || '');
       } else {
-        msg = (res.imported || 0) + ' dosya içe aktarıldı' + (res.skipped ? ' (' + res.skipped + ' mevcut atlandı)' : '') + '.';
+        var msg;
+        if (res.mode === 'export') {
+          msg = 'Yedek kaydedildi (' + (res.files || 0) + ' dosya): ' + (res.path || '');
+        } else {
+          msg = (res.imported || 0) + ' dosya içe aktarıldı' + (res.skipped ? ' (' + res.skipped + ' mevcut atlandı)' : '') + '.';
+        }
+        if (stEl) stEl.textContent = msg;
+        if (global.__agTabletUi && typeof global.__agTabletUi.showToast === 'function') {
+          global.__agTabletUi.showToast(res.mode === 'export' ? 'Yedek kaydedildi' : ((res.imported || 0) + ' sohbet aktarıldı'));
+        }
       }
-      if (stEl) stEl.textContent = msg;
-      if (global.__agTabletUi && typeof global.__agTabletUi.showToast === 'function') {
-        global.__agTabletUi.showToast(res.mode === 'export' ? 'Yedek kaydedildi' : ((res.imported || 0) + ' sohbet aktarıldı'));
+      if (typeof prevTransferCb === 'function') {
+        try { prevTransferCb.call(this, rawRes); } catch (e) {}
       }
-    };
+    }
+    onChatTransferDoneHandler.__agyDockWrapped = true;
+    global.__onChatTransferDone = onChatTransferDoneHandler;
 
     function handleDockDirectoryPicked(pickedPath) {
       if (!pickedPath) return;
@@ -627,7 +798,7 @@ function installTabletDock(global, doc) {
       cur.unshift(pickedPath);
       saveWorkspaces(cur.slice(0, 8));
       if (global.__APP_CONFIG__) global.__APP_CONFIG__.workspaceRoot = pickedPath;
-      try { if (global.navigator && global.navigator.clipboard) global.navigator.clipboard.writeText(pickedPath); } catch (e) {}
+      safeCopyText(pickedPath);
       try { doc.dispatchEvent(new CustomEvent('agy:workspace-selected', { detail: { path: pickedPath } })); } catch (e) {}
       var ws = doc.getElementById('agy-ws-backdrop');
       if (ws) ws.classList.remove('open');
@@ -636,7 +807,15 @@ function installTabletDock(global, doc) {
       }
     }
 
+    function onCompositionStart() { isComposing = true; }
+    function onCompositionEnd() { isComposing = false; }
+
+    doc.addEventListener('compositionstart', onCompositionStart, { capture: true, passive: true });
+    doc.addEventListener('compositionend', onCompositionEnd, { capture: true, passive: true });
+    doc.addEventListener('focusout', onCompositionEnd, { capture: true, passive: true });
+
     function initDockAndBar() {
+      if (tornDown) return;
       createDock();
       renderQuickBar();
     }
@@ -647,7 +826,29 @@ function installTabletDock(global, doc) {
       initDockAndBar();
     }
 
+    function teardown() {
+      if (tornDown) return;
+      tornDown = true;
+      if (activeDirRestore) activeDirRestore();
+      if (pendingSlashTimer) { clearTimeout(pendingSlashTimer); pendingSlashTimer = null; }
+      if (spenNearTimer) { clearTimeout(spenNearTimer); spenNearTimer = null; }
+      if (statusPingTimer) { clearTimeout(statusPingTimer); statusPingTimer = null; }
+      if (statusPingCtrl) { try { statusPingCtrl.abort(); } catch (e) {} statusPingCtrl = null; }
+      var wrap = doc.getElementById('agy-dock-wrap');
+      if (wrap && wrap._agyCleanupListeners) wrap._agyCleanupListeners();
+      doc.removeEventListener('DOMContentLoaded', initDockAndBar);
+      doc.removeEventListener('compositionstart', onCompositionStart, true);
+      doc.removeEventListener('compositionend', onCompositionEnd, true);
+      doc.removeEventListener('focusout', onCompositionEnd, true);
+      if (global.__onChatTransferDone === onChatTransferDoneHandler) {
+        global.__onChatTransferDone = prevTransferCb || undefined;
+      }
+      if (global.__agTabletDock) global.__agTabletDock._installed = false;
+    }
+
     global.__agTabletDock = {
+      _installed: true,
+      teardown: teardown,
       toggleDock: toggleDock,
       toggleWorkspaceModal: toggleWorkspaceModal,
       toggleModePopover: toggleModePopover,

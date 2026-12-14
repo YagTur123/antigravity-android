@@ -22,6 +22,7 @@ import com.agy.shell.RishLocator;
 import com.agy.shell.ShizukuBinderClient;
 import com.agy.shell.ShizukuBridge;
 import com.agy.ui.MainActivity;
+import com.agy.util.Sha256;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -39,13 +40,18 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Native in-app auto-updater backing window.electronUpdater on Android.
- * Checks GitHub Releases (Yhoanes/antigravity-android), downloads newer APKs
- * in the background, exposes "Restart to Update", and installs silently via
- * Shizuku (pm install -r -d) or via Android's standard PackageInstaller.
+ * Checks GitHub Releases (YagTur123/antigravity-android), downloads newer APKs
+ * in the background, verifies SHA-256 integrity, exposes "Restart to Update",
+ * and installs silently via Shizuku (pm install -r) or Android's PackageInstaller.
  */
 public final class AppUpdateManager {
 
@@ -58,9 +64,14 @@ public final class AppUpdateManager {
     public static final String STATE_READY = "ready";
 
     private static final String RELEASES_LATEST_URL =
-            "https://api.github.com/repos/Yhoanes/antigravity-android/releases/latest";
-    private static final String USER_AGENT = "Antigravity-Android-Updater/2.40.1";
+            "https://api.github.com/repos/YagTur123/antigravity-android/releases/latest";
+    private static final String FALLBACK_VERSION = "2.40.2";
     private static final long MIN_AUTO_CHECK_GAP_MS = 45_000L;
+    private static final Pattern SHA256_HEX_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
+    private static final Pattern SHA256_SUM_LINE_PATTERN =
+            Pattern.compile("^([0-9a-fA-F]{64})\\s+\\*?(.+)$");
+    private static final Pattern SHA256_BSD_LINE_PATTERN =
+            Pattern.compile("^SHA256\\s*\\((.+?)\\)\\s*=\\s*([0-9a-fA-F]{64})$", Pattern.CASE_INSENSITIVE);
     private static final String UPDATES_CHANNEL_ID = "agy_updates_channel";
     private static final String UPDATE_NOTIFICATION_TAG = "agy_ota_ready";
     private static final int UPDATE_NOTIFICATION_ID = 2003;
@@ -71,11 +82,13 @@ public final class AppUpdateManager {
 
     private final Context appContext;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Object updateLock = new Object();
 
     private volatile String stateType = STATE_IDLE;
     private volatile String targetVersion = null;
     private volatile String lastNotifiedVersion = null;
     private volatile boolean checkInFlight = false;
+    private volatile boolean installInFlight = false;
     private volatile long lastCheckStartedMs = 0L;
     private volatile boolean initialAutoCheckScheduled = false;
     private volatile boolean pendingInstallAfterPermission = false;
@@ -225,7 +238,11 @@ public final class AppUpdateManager {
             }
         } catch (Throwable ignored) {
         }
-        return "2.40.1";
+        return FALLBACK_VERSION;
+    }
+
+    private String getUserAgent() {
+        return "Antigravity-Android-Updater/" + getInstalledVersion();
     }
 
     public static String normalizeVersion(String raw) {
@@ -239,58 +256,133 @@ public final class AppUpdateManager {
         return s.isEmpty() ? "0.0.0" : s;
     }
 
-    private static int[] parseVersionParts(String raw) {
+    private static final class ParsedVersion {
+        final int[] core;
+        final String preRelease;
+
+        ParsedVersion(int[] core, String preRelease) {
+            this.core = core;
+            this.preRelease = preRelease;
+        }
+    }
+
+    private static ParsedVersion parseVersion(String raw) {
         String v = normalizeVersion(raw);
         int plusIdx = v.indexOf('+');
         if (plusIdx >= 0) {
             v = v.substring(0, plusIdx);
         }
-        int revNum = 0;
+        String preRelease = "";
         int dashIdx = v.indexOf('-');
         if (dashIdx >= 0) {
-            String suffix = v.substring(dashIdx + 1).trim().toLowerCase();
+            preRelease = v.substring(dashIdx + 1).trim().toLowerCase(Locale.ROOT);
             v = v.substring(0, dashIdx);
-            if (suffix.startsWith("r")) {
-                suffix = suffix.substring(1);
+        }
+        String[] segs = v.split("\\.");
+        int[] core = new int[4];
+        for (int i = 0; i < Math.min(segs.length, 4); i++) {
+            try {
+                core[i] = Integer.parseInt(segs[i].replaceAll("[^0-9]", ""));
+            } catch (NumberFormatException ignored) {
+                core[i] = 0;
             }
-            StringBuilder digits = new StringBuilder();
-            for (int i = 0; i < suffix.length(); i++) {
-                char c = suffix.charAt(i);
-                if (c >= '0' && c <= '9') {
-                    digits.append(c);
-                } else if (digits.length() > 0) {
-                    break;
+        }
+        return new ParsedVersion(core, preRelease);
+    }
+
+    private static List<String> tokenizePreRelease(String pre) {
+        List<String> tokens = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        int prevType = 0; // 1 = digit, 2 = alpha
+        for (int i = 0; i < pre.length(); i++) {
+            char c = pre.charAt(i);
+            if (c == '.' || c == '-' || c == '_') {
+                if (cur.length() > 0) {
+                    tokens.add(cur.toString());
+                    cur.setLength(0);
                 }
+                prevType = 0;
+                continue;
             }
-            if (digits.length() > 0) {
+            int type = (c >= '0' && c <= '9') ? 1 : 2;
+            if (prevType != 0 && prevType != type && cur.length() > 0) {
+                tokens.add(cur.toString());
+                cur.setLength(0);
+            }
+            cur.append(c);
+            prevType = type;
+        }
+        if (cur.length() > 0) {
+            tokens.add(cur.toString());
+        }
+        return tokens;
+    }
+
+    private static int preTagRank(String token) {
+        if ("alpha".equals(token) || "a".equals(token)) return 1;
+        if ("beta".equals(token) || "b".equals(token)) return 2;
+        if ("pre".equals(token) || "preview".equals(token)) return 3;
+        if ("rc".equals(token)) return 4;
+        return 0;
+    }
+
+    private static boolean isAllDigits(String s) {
+        if (s == null || s.isEmpty()) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
+    }
+
+    private static int comparePreRelease(String preA, String preB) {
+        boolean emptyA = preA == null || preA.isEmpty();
+        boolean emptyB = preB == null || preB.isEmpty();
+        if (emptyA && emptyB) return 0;
+        if (emptyA) return 1;   // stable > prerelease
+        if (emptyB) return -1;  // prerelease < stable
+
+        List<String> ta = tokenizePreRelease(preA);
+        List<String> tb = tokenizePreRelease(preB);
+        int len = Math.min(ta.size(), tb.size());
+        for (int i = 0; i < len; i++) {
+            String sa = ta.get(i);
+            String sb = tb.get(i);
+            if (sa.equals(sb)) continue;
+            boolean numA = isAllDigits(sa);
+            boolean numB = isAllDigits(sb);
+            if (numA && numB) {
                 try {
-                    revNum = Integer.parseInt(digits.toString());
+                    long la = Long.parseLong(sa);
+                    long lb = Long.parseLong(sb);
+                    if (la != lb) return la < lb ? -1 : 1;
+                    continue;
                 } catch (NumberFormatException ignored) {
                 }
             }
-        }
-        String[] segs = v.split("\\.");
-        int[] out = new int[5];
-        for (int i = 0; i < Math.min(segs.length, 4); i++) {
-            try {
-                out[i] = Integer.parseInt(segs[i].replaceAll("[^0-9]", ""));
-            } catch (NumberFormatException ignored) {
-                out[i] = 0;
+            if (numA != numB) {
+                return numA ? -1 : 1;
             }
+            int ra = preTagRank(sa);
+            int rb = preTagRank(sb);
+            if (ra > 0 && rb > 0 && ra != rb) {
+                return ra < rb ? -1 : 1;
+            }
+            int cmp = sa.compareTo(sb);
+            if (cmp != 0) return cmp < 0 ? -1 : 1;
         }
-        out[4] = revNum;
-        return out;
+        return Integer.compare(ta.size(), tb.size());
     }
 
     public static boolean isRemoteNewer(String installed, String remote) {
-        int[] a = parseVersionParts(installed);
-        int[] b = parseVersionParts(remote);
-        for (int i = 0; i < a.length; i++) {
-            if (b[i] != a[i]) {
-                return b[i] > a[i];
+        ParsedVersion a = parseVersion(installed);
+        ParsedVersion b = parseVersion(remote);
+        for (int i = 0; i < a.core.length; i++) {
+            if (b.core[i] != a.core[i]) {
+                return b.core[i] > a.core[i];
             }
         }
-        return false;
+        return comparePreRelease(a.preRelease, b.preRelease) < 0;
     }
 
     private void cleanupStaleStagedApk() {
@@ -306,8 +398,11 @@ public final class AppUpdateManager {
                 JSONObject obj = new JSONObject(raw);
                 String stagedVer = obj.optString("version", "");
                 long expectedSize = obj.optLong("size", -1L);
+                String expectedSha256 = obj.optString("sha256", "").trim().toLowerCase(Locale.ROOT);
+                boolean shaOk = expectedSha256.isEmpty() || verifySha256(apk, expectedSha256);
                 if (!stagedVer.isEmpty() && isRemoteNewer(installed, stagedVer)
                         && apk.isFile() && (expectedSize <= 0L || apk.length() == expectedSize)
+                        && shaOk
                         && isValidApkArchive(apk)) {
                     this.stateType = STATE_READY;
                     this.targetVersion = stagedVer;
@@ -324,31 +419,35 @@ public final class AppUpdateManager {
     }
 
     public void checkForUpdates(final boolean manual) {
-        long now = System.currentTimeMillis();
-        if (checkInFlight) {
-            if (manual) {
-                showToast("Checking for updates…");
+        synchronized (updateLock) {
+            long now = System.currentTimeMillis();
+            if (checkInFlight) {
+                if (manual) {
+                    showToast("Checking for updates…");
+                }
+                return;
             }
-            return;
-        }
-        if (STATE_READY.equals(stateType) && targetVersion != null && getStagedApkFile(appContext).isFile()) {
-            if (manual) {
-                showToast("Update v" + targetVersion + " is ready — tap Restart to Update");
+            if (STATE_READY.equals(stateType) && targetVersion != null && getStagedApkFile(appContext).isFile()) {
+                if (manual) {
+                    showToast("Update v" + targetVersion + " is ready — tap Restart to Update");
+                }
+                updateState(STATE_READY, targetVersion);
+                return;
             }
-            updateState(STATE_READY, targetVersion);
-            return;
+            if (!manual && (now - lastCheckStartedMs) < MIN_AUTO_CHECK_GAP_MS) {
+                return;
+            }
+            checkInFlight = true;
+            lastCheckStartedMs = now;
         }
-        if (!manual && (now - lastCheckStartedMs) < MIN_AUTO_CHECK_GAP_MS) {
-            return;
-        }
-        checkInFlight = true;
-        lastCheckStartedMs = now;
 
         Thread worker = new Thread(() -> {
             try {
                 runUpdateCheck(manual);
             } finally {
-                checkInFlight = false;
+                synchronized (updateLock) {
+                    checkInFlight = false;
+                }
             }
         }, "AgyAppUpdater");
         worker.setDaemon(true);
@@ -357,8 +456,16 @@ public final class AppUpdateManager {
 
     private void runUpdateCheck(boolean manual) {
         updateState(STATE_CHECKING, null);
+        final String userAgent = getUserAgent();
         try {
-            JSONObject release = fetchJsonFollowRedirects(RELEASES_LATEST_URL);
+            JSONObject release = fetchJsonFollowRedirects(RELEASES_LATEST_URL, userAgent);
+            if (release.optBoolean("draft", false) || release.optBoolean("prerelease", false)) {
+                updateState(STATE_IDLE, null);
+                if (manual) {
+                    showToast("No stable release available yet");
+                }
+                return;
+            }
             String tagName = release.optString("tag_name", "").trim();
             if (tagName.isEmpty()) {
                 updateState(STATE_IDLE, null);
@@ -382,11 +489,12 @@ public final class AppUpdateManager {
             if (chosenAsset == null) {
                 updateState(STATE_IDLE, null);
                 if (manual) {
-                    showToast("Release v" + remoteVer + " has no APK asset yet");
+                    showToast("Release v" + remoteVer + " has no compatible APK asset yet");
                 }
                 return;
             }
 
+            String assetName = chosenAsset.optString("name", "");
             String downloadUrl = chosenAsset.optString("browser_download_url", "");
             long expectedSize = chosenAsset.optLong("size", -1L);
             if (downloadUrl.isEmpty()) {
@@ -394,14 +502,17 @@ public final class AppUpdateManager {
                 return;
             }
 
+            String expectedSha256 = resolveExpectedSha256(chosenAsset, assets, assetName, userAgent);
+
             File stagedApk = getStagedApkFile(appContext);
             File stagedMeta = getStagedMetaFile(appContext);
             if (stagedApk.isFile() && (expectedSize <= 0L || stagedApk.length() == expectedSize)
+                    && (expectedSha256 == null || verifySha256(stagedApk, expectedSha256))
                     && isValidApkArchive(stagedApk)) {
                 PackageInfo archiveInfo = appContext.getPackageManager()
                         .getPackageArchiveInfo(stagedApk.getAbsolutePath(), 0);
                 if (archiveInfo != null && remoteVer.equals(normalizeVersion(archiveInfo.versionName))) {
-                    writeStagedMeta(stagedMeta, remoteVer, stagedApk.length());
+                    writeStagedMeta(stagedMeta, remoteVer, stagedApk.length(), expectedSha256);
                     updateState(STATE_READY, remoteVer);
                     if (manual) {
                         showToast("Update v" + remoteVer + " ready to install");
@@ -418,7 +529,12 @@ public final class AppUpdateManager {
                 partFile.delete();
             }
 
-            downloadBinaryFollowRedirects(downloadUrl, partFile, expectedSize);
+            downloadBinaryFollowRedirects(downloadUrl, partFile, expectedSize, userAgent);
+
+            if (expectedSha256 != null && !verifySha256(partFile, expectedSha256)) {
+                partFile.delete();
+                throw new IllegalStateException("Downloaded APK failed SHA-256 verification");
+            }
 
             if (!isValidApkArchive(partFile)) {
                 partFile.delete();
@@ -433,7 +549,7 @@ public final class AppUpdateManager {
                 partFile.delete();
             }
 
-            writeStagedMeta(stagedMeta, remoteVer, stagedApk.length());
+            writeStagedMeta(stagedMeta, remoteVer, stagedApk.length(), expectedSha256);
             Log.i(TAG, "Update v" + remoteVer + " downloaded (" + stagedApk.length() + " bytes)");
             updateState(STATE_READY, remoteVer);
             if (manual) {
@@ -448,29 +564,164 @@ public final class AppUpdateManager {
         }
     }
 
+    private static int getAbiPriority(String lowerName) {
+        String[] supported = Build.SUPPORTED_ABIS;
+        if (supported != null) {
+            for (int i = 0; i < supported.length; i++) {
+                String abi = supported[i].toLowerCase(Locale.ROOT);
+                if (lowerName.contains(abi)) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static boolean hasForeignAbiTag(String lowerName) {
+        String[] knownAbis = {"arm64-v8a", "armeabi-v7a", "x86_64", "x86"};
+        boolean mentionsAbi = false;
+        for (String abi : knownAbis) {
+            if (lowerName.contains(abi)) {
+                mentionsAbi = true;
+                break;
+            }
+        }
+        if (!mentionsAbi) {
+            return false;
+        }
+        return getAbiPriority(lowerName) < 0;
+    }
+
     private static JSONObject selectApkAsset(JSONArray assets) {
         if (assets == null || assets.length() == 0) {
             return null;
         }
-        JSONObject fallbackApk = null;
+        JSONObject bestAsset = null;
+        int bestScore = -1;
         for (int i = 0; i < assets.length(); i++) {
             JSONObject a = assets.optJSONObject(i);
             if (a == null) continue;
             String name = a.optString("name", "");
-            String lower = name.toLowerCase();
-            if (lower.endsWith(".apk")) {
-                if (lower.startsWith("antigravity")) {
-                    return a;
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (!lower.endsWith(".apk")) continue;
+            if (hasForeignAbiTag(lower)) continue;
+
+            int abiIdx = getAbiPriority(lower);
+            int score;
+            if ("antigravity.apk".equals(lower)) {
+                score = 100;
+            } else if (lower.startsWith("antigravity") && abiIdx >= 0) {
+                score = 110 - abiIdx;
+            } else if (lower.startsWith("antigravity")) {
+                score = 80;
+            } else if (abiIdx >= 0) {
+                score = 60 - abiIdx;
+            } else {
+                score = 40;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                bestAsset = a;
+            }
+        }
+        return bestAsset;
+    }
+
+    private static String extractDigestSha256(JSONObject asset) {
+        if (asset == null) return null;
+        String digest = asset.optString("digest", "").trim().toLowerCase(Locale.ROOT);
+        if (digest.startsWith("sha256:")) {
+            String hex = digest.substring("sha256:".length()).trim();
+            if (SHA256_HEX_PATTERN.matcher(hex).matches()) {
+                return hex;
+            }
+        }
+        return null;
+    }
+
+    private static String resolveExpectedSha256(
+            JSONObject chosenAsset, JSONArray assets, String assetName, String userAgent) throws Exception {
+        String digestHash = extractDigestSha256(chosenAsset);
+        if (digestHash != null) {
+            return digestHash;
+        }
+        if (assets == null || assetName == null || assetName.isEmpty()) {
+            return null;
+        }
+        String sumsUrl = null;
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject a = assets.optJSONObject(i);
+            if (a == null) continue;
+            String n = a.optString("name", "").trim().toLowerCase(Locale.ROOT);
+            if ("sha256sums.txt".equals(n) || "sha256sums".equals(n)) {
+                sumsUrl = a.optString("browser_download_url", "");
+                break;
+            }
+        }
+        if (sumsUrl == null || sumsUrl.isEmpty()) {
+            return null;
+        }
+        String sumsBody = fetchTextFollowRedirects(sumsUrl, userAgent, 262_144);
+        String parsed = parseSha256ForFile(sumsBody, assetName);
+        if (parsed == null) {
+            throw new IllegalStateException("SHA256SUMS.txt does not list checksum for " + assetName);
+        }
+        return parsed;
+    }
+
+    private static String parseSha256ForFile(String sumsText, String targetFileName) {
+        if (sumsText == null || targetFileName == null || targetFileName.isEmpty()) {
+            return null;
+        }
+        String targetLower = targetFileName.trim().toLowerCase(Locale.ROOT);
+        String[] lines = sumsText.split("\\r?\\n");
+        for (String rawLine : lines) {
+            String line = rawLine.trim();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            Matcher m = SHA256_SUM_LINE_PATTERN.matcher(line);
+            if (m.matches()) {
+                String hash = m.group(1).toLowerCase(Locale.ROOT);
+                String file = m.group(2).trim();
+                int slash = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'));
+                String base = slash >= 0 ? file.substring(slash + 1) : file;
+                if (base.toLowerCase(Locale.ROOT).equals(targetLower)) {
+                    return hash;
                 }
-                if (fallbackApk == null) {
-                    fallbackApk = a;
+                continue;
+            }
+            Matcher bsd = SHA256_BSD_LINE_PATTERN.matcher(line);
+            if (bsd.matches()) {
+                String file = bsd.group(1).trim();
+                String hash = bsd.group(2).toLowerCase(Locale.ROOT);
+                int slash = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'));
+                String base = slash >= 0 ? file.substring(slash + 1) : file;
+                if (base.toLowerCase(Locale.ROOT).equals(targetLower)) {
+                    return hash;
                 }
             }
         }
-        return fallbackApk;
+        return null;
     }
 
-    private static JSONObject fetchJsonFollowRedirects(String urlStr) throws Exception {
+    private static boolean verifySha256(File file, String expectedHex) {
+        if (file == null || !file.isFile() || expectedHex == null || expectedHex.isEmpty()) {
+            return false;
+        }
+        try {
+            String actual = Sha256.of(file);
+            return actual != null && actual.equalsIgnoreCase(expectedHex.trim());
+        } catch (Throwable t) {
+            Log.w(TAG, "SHA-256 verification error: " + t.getMessage());
+            return false;
+        }
+    }
+
+    private static JSONObject fetchJsonFollowRedirects(String urlStr, String userAgent) throws Exception {
+        String body = fetchTextFollowRedirects(urlStr, userAgent, 2 * 1024 * 1024);
+        return new JSONObject(body);
+    }
+
+    private static String fetchTextFollowRedirects(String urlStr, String userAgent, int maxBytes) throws Exception {
         String currentUrl = urlStr;
         for (int hop = 0; hop < 6; hop++) {
             HttpURLConnection conn = (HttpURLConnection) new URL(currentUrl).openConnection();
@@ -478,8 +729,8 @@ public final class AppUpdateManager {
             conn.setConnectTimeout(15_000);
             conn.setReadTimeout(20_000);
             conn.setRequestMethod("GET");
-            conn.setRequestProperty("User-Agent", USER_AGENT);
-            conn.setRequestProperty("Accept", "application/vnd.github+json");
+            conn.setRequestProperty("User-Agent", userAgent);
+            conn.setRequestProperty("Accept", "application/vnd.github+json, text/plain, */*");
             try {
                 int code = conn.getResponseCode();
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
@@ -491,16 +742,21 @@ public final class AppUpdateManager {
                     continue;
                 }
                 if (code != 200) {
-                    throw new IllegalStateException("GitHub API HTTP " + code);
+                    throw new IllegalStateException("GitHub HTTP " + code);
                 }
                 try (InputStream in = new BufferedInputStream(conn.getInputStream());
                      ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
                     byte[] buf = new byte[8192];
+                    int total = 0;
                     int n;
                     while ((n = in.read(buf)) != -1) {
+                        total += n;
+                        if (total > maxBytes) {
+                            throw new IllegalStateException("Response exceeds max size (" + maxBytes + " bytes)");
+                        }
                         bos.write(buf, 0, n);
                     }
-                    return new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+                    return new String(bos.toByteArray(), StandardCharsets.UTF_8);
                 }
             } finally {
                 conn.disconnect();
@@ -509,7 +765,8 @@ public final class AppUpdateManager {
         throw new IllegalStateException("Too many redirects");
     }
 
-    private static void downloadBinaryFollowRedirects(String urlStr, File destFile, long expectedSize) throws Exception {
+    private static void downloadBinaryFollowRedirects(
+            String urlStr, File destFile, long expectedSize, String userAgent) throws Exception {
         String currentUrl = urlStr;
         for (int hop = 0; hop < 6; hop++) {
             HttpURLConnection conn = (HttpURLConnection) new URL(currentUrl).openConnection();
@@ -517,7 +774,7 @@ public final class AppUpdateManager {
             conn.setConnectTimeout(20_000);
             conn.setReadTimeout(60_000);
             conn.setRequestMethod("GET");
-            conn.setRequestProperty("User-Agent", USER_AGENT);
+            conn.setRequestProperty("User-Agent", userAgent);
             conn.setRequestProperty("Accept", "application/octet-stream, */*");
             try {
                 int code = conn.getResponseCode();
@@ -578,17 +835,29 @@ public final class AppUpdateManager {
     }
 
     public void applyUpdate() {
-        cancelUpdateReadyNotification();
-        final File apk = getStagedApkFile(appContext);
-        if (!apk.isFile() || !isValidApkArchive(apk)) {
-            checkForUpdates(true);
-            return;
-        }
-        Thread installerThread = new Thread(() -> {
-            if (trySilentInstallViaShizuku(apk)) {
+        final File apk;
+        synchronized (updateLock) {
+            if (installInFlight) {
                 return;
             }
-            mainHandler.post(() -> launchSystemPackageInstaller(MainActivity.activeActivity));
+            apk = getStagedApkFile(appContext);
+            if (!apk.isFile() || !isValidApkArchive(apk)) {
+                checkForUpdates(true);
+                return;
+            }
+            installInFlight = true;
+        }
+        Thread installerThread = new Thread(() -> {
+            try {
+                if (trySilentInstallViaShizuku(apk)) {
+                    return;
+                }
+                mainHandler.post(() -> launchSystemPackageInstaller(MainActivity.activeActivity));
+            } finally {
+                synchronized (updateLock) {
+                    installInFlight = false;
+                }
+            }
         }, "AgyApkInstaller");
         installerThread.setDaemon(true);
         installerThread.start();
@@ -678,9 +947,11 @@ public final class AppUpdateManager {
                 return false;
             }
 
+            String remoteLog = "/data/local/tmp/agy_ota_" + pkg.replace('.', '_') + ".log";
             String installCmd = "nohup sh -c 'sleep 0.6; pm install -r " + remoteTmp
-                    + " >/dev/null 2>&1; rm -f " + remoteTmp
-                    + "; monkey -p " + pkg + " -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1'"
+                    + " >" + remoteLog + " 2>&1; rc=$?; rm -f " + remoteTmp
+                    + "; if [ $rc -eq 0 ]; then monkey -p " + pkg
+                    + " -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; fi'"
                     + " </dev/null >/dev/null 2>&1 &";
             String res = shizuku.exec(installCmd);
             if (res != null && res.startsWith("error:")) {
@@ -725,11 +996,14 @@ public final class AppUpdateManager {
         }
     }
 
-    private static void writeStagedMeta(File metaFile, String version, long size) {
+    private static void writeStagedMeta(File metaFile, String version, long size, String sha256) {
         try {
             JSONObject obj = new JSONObject();
             obj.put("version", version);
             obj.put("size", size);
+            if (sha256 != null && !sha256.isEmpty()) {
+                obj.put("sha256", sha256);
+            }
             obj.put("savedAt", System.currentTimeMillis());
             try (FileOutputStream fos = new FileOutputStream(metaFile)) {
                 fos.write(obj.toString().getBytes(StandardCharsets.UTF_8));
@@ -770,7 +1044,8 @@ public final class AppUpdateManager {
                                 "تحديثات التطبيق",
                                 "应用更新",
                                 "應用程式更新",
-                                "Обновления приложения"),
+                                "Обновления приложения",
+                                "Uygulama Güncellemeleri"),
                         NotificationManager.IMPORTANCE_DEFAULT);
                 nm.createNotificationChannel(ch);
             }
@@ -798,7 +1073,8 @@ public final class AppUpdateManager {
                     "تحديث Antigravity v" + version + " جاهز للتثبيت",
                     "Antigravity v" + version + " 已就绪，可安装",
                     "Antigravity v" + version + " 已就緒，可安裝",
-                    "Antigravity v" + version + " готова к установке");
+                    "Antigravity v" + version + " готова к установке",
+                    "Antigravity v" + version + " yüklemeye hazır");
             String body = com.agy.i18n.AppLanguageManager.tr(
                     appContext,
                     "Update downloaded and verified. Tap to install without losing data.",
@@ -806,7 +1082,8 @@ public final class AppUpdateManager {
                     "تم تنزيل التحديث والتحقق منه. اضغط للتثبيت دون فقدان البيانات.",
                     "更新已下载并验证，点击即可无损安装。",
                     "更新已下載並驗證，點擊即可無損安裝。",
-                    "Обновление загружено и проверено. Нажмите для установки без потери данных.");
+                    "Обновление загружено и проверено. Нажмите для установки без потери данных.",
+                    "Güncelleme indirildi ve doğrulandı. Verilerinizi kaybetmeden yüklemek için dokunun.");
             Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     ? new Notification.Builder(appContext, UPDATES_CHANNEL_ID)
                     : new Notification.Builder(appContext);

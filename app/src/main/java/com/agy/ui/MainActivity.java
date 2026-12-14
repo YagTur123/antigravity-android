@@ -86,6 +86,7 @@ public class MainActivity extends Activity
     private volatile boolean startupSyncInFlight = false;
     private int lastImeBottomInset = -1;
     private long lastBackPressMs = 0L;
+    private android.view.ViewTreeObserver.OnGlobalLayoutListener imeLayoutListener;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -232,7 +233,16 @@ public class MainActivity extends Activity
      */
     @Override
     public void onPageFinished(String url) {
-        Log.i(TAG, "onPageFinished " + url);
+        String safeUrl = url;
+        if (safeUrl != null) {
+            int q = safeUrl.indexOf('?');
+            int h = safeUrl.indexOf('#');
+            int cut = (q >= 0 && h >= 0) ? Math.min(q, h) : (q >= 0 ? q : h);
+            if (cut >= 0) {
+                safeUrl = safeUrl.substring(0, cut);
+            }
+        }
+        Log.i(TAG, "onPageFinished " + safeUrl);
         com.agy.update.AppUpdateManager.getInstance(this).onWebViewPageFinished(getWebView());
     }
 
@@ -297,36 +307,45 @@ public class MainActivity extends Activity
         if (rootLayout == null) {
             return;
         }
-        rootLayout.getViewTreeObserver().addOnGlobalLayoutListener(
-                new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
-                    @Override
-                    public void onGlobalLayout() {
-                        if (rootLayout == null) {
-                            return;
-                        }
-                        if (!fullscreenMode) {
-                            if (lastImeBottomInset != 0) {
-                                lastImeBottomInset = 0;
-                                rootLayout.setPadding(0, 0, 0, 0);
-                                rootLayout.requestLayout();
-                            }
-                            return;
-                        }
-                        android.graphics.Rect r = new android.graphics.Rect();
-                        rootLayout.getWindowVisibleDisplayFrame(r);
-                        int screenHeight = getWindow().getDecorView().getHeight();
-                        if (screenHeight <= 0) {
-                            return;
-                        }
-                        int keypadHeight = screenHeight - r.bottom;
-                        int bottomPad = (keypadHeight > screenHeight * 0.15) ? Math.max(0, keypadHeight) : 0;
-                        if (bottomPad != lastImeBottomInset) {
-                            lastImeBottomInset = bottomPad;
-                            rootLayout.setPadding(0, 0, 0, bottomPad);
-                            rootLayout.requestLayout();
-                        }
+        if (imeLayoutListener != null) {
+            try {
+                android.view.ViewTreeObserver vto = rootLayout.getViewTreeObserver();
+                if (vto.isAlive()) {
+                    vto.removeOnGlobalLayoutListener(imeLayoutListener);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        imeLayoutListener = new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override
+            public void onGlobalLayout() {
+                if (rootLayout == null) {
+                    return;
+                }
+                if (!fullscreenMode) {
+                    if (lastImeBottomInset != 0) {
+                        lastImeBottomInset = 0;
+                        rootLayout.setPadding(0, 0, 0, 0);
+                        rootLayout.requestLayout();
                     }
-                });
+                    return;
+                }
+                android.graphics.Rect r = new android.graphics.Rect();
+                rootLayout.getWindowVisibleDisplayFrame(r);
+                int screenHeight = getWindow().getDecorView().getHeight();
+                if (screenHeight <= 0) {
+                    return;
+                }
+                int keypadHeight = screenHeight - r.bottom;
+                int bottomPad = (keypadHeight > screenHeight * 0.15) ? Math.max(0, keypadHeight) : 0;
+                if (bottomPad != lastImeBottomInset) {
+                    lastImeBottomInset = bottomPad;
+                    rootLayout.setPadding(0, 0, 0, bottomPad);
+                    rootLayout.requestLayout();
+                }
+            }
+        };
+        rootLayout.getViewTreeObserver().addOnGlobalLayoutListener(imeLayoutListener);
     }
 
     public String getInputEnvironmentJson() {
@@ -432,6 +451,13 @@ public class MainActivity extends Activity
             CoreRuntimeState.uiInForeground = false;
             com.agy.core.CoreServerService.notifyPowerStateChanged();
         }
+        if (filePathCallback != null) {
+            try {
+                filePathCallback.onReceiveValue(null);
+            } catch (Throwable ignored) {
+            }
+            filePathCallback = null;
+        }
         if (pendingWebPermissionRequest != null) {
             try {
                 pendingWebPermissionRequest.deny();
@@ -440,12 +466,23 @@ public class MainActivity extends Activity
             pendingWebPermissionRequest = null;
         }
         pendingMicJsCallbackId = null;
+        if (rootLayout != null && imeLayoutListener != null) {
+            try {
+                android.view.ViewTreeObserver vto = rootLayout.getViewTreeObserver();
+                if (vto.isAlive()) {
+                    vto.removeOnGlobalLayoutListener(imeLayoutListener);
+                }
+            } catch (Throwable ignored) {
+            }
+            imeLayoutListener = null;
+        }
         if (androidBridge != null) {
             androidBridge.setActivity(null);
         }
         WebView wv = getWebView();
         com.agy.update.AppUpdateManager.getInstance(this).detachWebView(wv);
         com.agy.backup.BackupManager.getInstance(this).detachWebView(wv);
+        handler.removeCallbacksAndMessages(null);
         AppLifecycle.destroy(handler);
         destroyWebViewQuietly(wv);
         if (splash != null) {
@@ -460,6 +497,15 @@ public class MainActivity extends Activity
         }
         try {
             wv.stopLoading();
+            wv.setWebChromeClient(null);
+            wv.setWebViewClient(new android.webkit.WebViewClient());
+            wv.setDownloadListener(null);
+            if (androidBridge != null && wv == getWebView()) {
+                try {
+                    wv.removeJavascriptInterface(androidBridge.getNativeBindingName());
+                } catch (Throwable ignored) {
+                }
+            }
             wv.loadUrl("about:blank");
             wv.onPause();
             if (rootLayout != null) {
@@ -505,8 +551,10 @@ public class MainActivity extends Activity
     @Override
     protected void onStop() {
         super.onStop();
-        CoreRuntimeState.uiInForeground = false;
-        com.agy.core.CoreServerService.notifyPowerStateChanged();
+        if (activeActivity == this) {
+            CoreRuntimeState.uiInForeground = false;
+            com.agy.core.CoreServerService.notifyPowerStateChanged();
+        }
         handler.removeCallbacks(pollServer);
         com.agy.theme.LauncherIconSwitcher.onAppBackgrounded(this);
         if (webViewHost != null) {
@@ -559,7 +607,8 @@ public class MainActivity extends Activity
     @Override
     public boolean dispatchKeyEvent(android.view.KeyEvent event) {
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN
-                && event.getKeyCode() == android.view.KeyEvent.KEYCODE_F11) {
+                && event.getKeyCode() == android.view.KeyEvent.KEYCODE_F11
+                && event.getRepeatCount() == 0) {
             toggleFullscreen();
             return true;
         }
@@ -831,16 +880,52 @@ public class MainActivity extends Activity
     }
 
     private void deliverChatTransferResult(final String json) {
-        if (webViewHost == null || webViewHost.getWebView() == null) {
-            return;
+        String normalized;
+        try {
+            normalized = (json != null && !json.trim().isEmpty())
+                    ? new org.json.JSONObject(json).toString()
+                    : "{\"ok\":false,\"error\":\"Invalid response\"}";
+        } catch (Throwable t) {
+            org.json.JSONObject err = new org.json.JSONObject();
+            try {
+                err.put("ok", false);
+                err.put("error", json != null ? json : "Unknown error");
+            } catch (Throwable ignored) {
+            }
+            normalized = err.toString();
         }
-        webViewHost.getWebView().post(new Runnable() {
+        final String quotedPayload = org.json.JSONObject.quote(normalized);
+        runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                webViewHost.getWebView().evaluateJavascript(
-                        "window.__onChatTransferDone && window.__onChatTransferDone(" + json + ");", null);
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                WebView wv = getWebView();
+                if (wv == null) {
+                    return;
+                }
+                wv.evaluateJavascript(
+                        "window.__onChatTransferDone && window.__onChatTransferDone(JSON.parse("
+                                + quotedPayload + "));", null);
             }
         });
+    }
+
+    public void switchUiMode(String mode) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        String cleanMode = CoreRuntimeState.normalizeUiMode(mode);
+        CoreRuntimeState.saveRequestedUiMode(this, cleanMode);
+        appLoaded = false;
+        loadedGeneration = -1;
+        splash.clearFatal();
+        splash.showLoading();
+        splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
+        handler.removeCallbacks(pollServer);
+        handler.post(pollServer);
+        com.agy.core.CoreServerService.requestRelaunch(this);
     }
 
     public void restartCoreSoft() {
@@ -910,14 +995,24 @@ public class MainActivity extends Activity
             @Override
             public void run() {
                 try {
-                    Thread.sleep(400);
-                } catch (InterruptedException ignored) {
+                    try {
+                        Thread.sleep(400);
+                    } catch (InterruptedException ignored) {
+                    }
+                    String json = com.agy.util.ChatTransferManager.autoSyncFromTermuxBridge(MainActivity.this);
+                    deliverChatTransferResult(json);
+                } catch (Throwable t) {
+                    Log.w(TAG, "syncFromTermuxShared failed", t);
+                    deliverChatTransferResult("{\"ok\":false,\"error\":\"Sync failed\"}");
+                } finally {
+                    handler.postDelayed(MainActivity.this::restartCoreSoft, 300);
                 }
-                String json = com.agy.util.ChatTransferManager.autoSyncFromTermuxBridge(MainActivity.this);
-                deliverChatTransferResult(json);
-                handler.postDelayed(MainActivity.this::restartCoreSoft, 300);
             }
         }).start();
+    }
+
+    private static boolean isContentUri(Uri uri) {
+        return uri != null && "content".equalsIgnoreCase(uri.getScheme());
     }
 
     @Override
@@ -925,19 +1020,31 @@ public class MainActivity extends Activity
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQUEST_CHAT_IMPORT_DIR) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                final String resolved = com.agy.util.DocumentsContractHelper.resolveTreeUriToPath(this, data.getData());
+                final Uri treeUri = data.getData();
+                if (!isContentUri(treeUri)) {
+                    Log.w(TAG, "Rejected non-content URI for REQUEST_CHAT_IMPORT_DIR");
+                    deliverChatTransferResult("{\"ok\":false,\"error\":\"Unsupported URI scheme.\"}");
+                    return;
+                }
+                final String resolved = com.agy.util.DocumentsContractHelper.resolveTreeUriToPath(this, treeUri);
                 CoreServiceLauncher.stop(this);
                 new Thread(new Runnable() {
                     @Override
                     public void run() {
                         try {
-                            Thread.sleep(400);
-                        } catch (InterruptedException ignored) {
+                            try {
+                                Thread.sleep(400);
+                            } catch (InterruptedException ignored) {
+                            }
+                            String json = com.agy.util.ChatTransferManager.importFromFolder(
+                                    MainActivity.this, resolved != null ? new java.io.File(resolved) : null);
+                            deliverChatTransferResult(json);
+                        } catch (Throwable t) {
+                            Log.w(TAG, "importFromFolder failed", t);
+                            deliverChatTransferResult("{\"ok\":false,\"error\":\"Import failed.\"}");
+                        } finally {
+                            handler.postDelayed(MainActivity.this::restartCoreSoft, 500);
                         }
-                        String json = com.agy.util.ChatTransferManager.importFromFolder(
-                                MainActivity.this, resolved != null ? new java.io.File(resolved) : null);
-                        deliverChatTransferResult(json);
-                        handler.postDelayed(MainActivity.this::restartCoreSoft, 500);
                     }
                 }).start();
             }
@@ -946,17 +1053,28 @@ public class MainActivity extends Activity
         if (requestCode == REQUEST_CHAT_IMPORT_FILE) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 final Uri fileUri = data.getData();
+                if (!isContentUri(fileUri)) {
+                    Log.w(TAG, "Rejected non-content URI for REQUEST_CHAT_IMPORT_FILE");
+                    deliverChatTransferResult("{\"ok\":false,\"error\":\"Unsupported URI scheme.\"}");
+                    return;
+                }
                 CoreServiceLauncher.stop(this);
                 new Thread(new Runnable() {
                     @Override
                     public void run() {
                         try {
-                            Thread.sleep(400);
-                        } catch (InterruptedException ignored) {
+                            try {
+                                Thread.sleep(400);
+                            } catch (InterruptedException ignored) {
+                            }
+                            String json = com.agy.util.ChatTransferManager.importFromUri(MainActivity.this, fileUri);
+                            deliverChatTransferResult(json);
+                        } catch (Throwable t) {
+                            Log.w(TAG, "importFromUri failed", t);
+                            deliverChatTransferResult("{\"ok\":false,\"error\":\"Import failed.\"}");
+                        } finally {
+                            handler.postDelayed(MainActivity.this::restartCoreSoft, 500);
                         }
-                        String json = com.agy.util.ChatTransferManager.importFromUri(MainActivity.this, fileUri);
-                        deliverChatTransferResult(json);
-                        handler.postDelayed(MainActivity.this::restartCoreSoft, 500);
                     }
                 }).start();
             }
@@ -966,13 +1084,17 @@ public class MainActivity extends Activity
             String realPath = null;
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 Uri treeUri = data.getData();
-                try {
-                    grantUriPermission(getPackageName(), treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                } catch (Throwable ignored) {}
-                try {
-                    getContentResolver().takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                } catch (Throwable ignored) {}
-                realPath = com.agy.util.DocumentsContractHelper.resolveTreeUriToPath(this, treeUri);
+                if (isContentUri(treeUri)) {
+                    try {
+                        grantUriPermission(getPackageName(), treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } catch (Throwable ignored) {}
+                    try {
+                        getContentResolver().takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } catch (Throwable ignored) {}
+                    realPath = com.agy.util.DocumentsContractHelper.resolveTreeUriToPath(this, treeUri);
+                } else {
+                    Log.w(TAG, "Rejected non-content URI for REQUEST_DIR_CHOOSER");
+                }
             }
             if (webViewHost != null && webViewHost.getWebView() != null) {
                 final String path = realPath;
@@ -1008,9 +1130,12 @@ public class MainActivity extends Activity
                         results = new Uri[]{Uri.parse(data.getDataString())};
                     }
                 }
+                Uri[] filtered = null;
                 if (results != null) {
+                    List<Uri> validUris = new ArrayList<>();
                     for (Uri uri : results) {
-                        if (uri != null) {
+                        if (isContentUri(uri)) {
+                            validUris.add(uri);
                             try {
                                 grantUriPermission(getPackageName(), uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
                             } catch (Throwable ignored) {}
@@ -1019,21 +1144,33 @@ public class MainActivity extends Activity
                             } catch (Throwable ignored) {}
                         }
                     }
+                    if (!validUris.isEmpty()) {
+                        filtered = validUris.toArray(new Uri[0]);
+                    }
                 }
-                filePathCallback.onReceiveValue(results);
+                filePathCallback.onReceiveValue(filtered);
                 filePathCallback = null;
             }
             return;
         }
         if (requestCode == REQUEST_BACKUP_EXPORT) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                com.agy.backup.BackupManager.getInstance(this).startExportToUri(data.getData());
+                Uri exportUri = data.getData();
+                if (isContentUri(exportUri)) {
+                    com.agy.backup.BackupManager.getInstance(this).startExportToUri(exportUri);
+                } else {
+                    Log.w(TAG, "Rejected non-content URI for REQUEST_BACKUP_EXPORT");
+                }
             }
             return;
         }
         if (requestCode == REQUEST_BACKUP_RESTORE) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 Uri uri = data.getData();
+                if (!isContentUri(uri)) {
+                    Log.w(TAG, "Rejected non-content URI for REQUEST_BACKUP_RESTORE");
+                    return;
+                }
                 try {
                     getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 } catch (Throwable ignored) {
@@ -1044,10 +1181,41 @@ public class MainActivity extends Activity
     }
 
     public void requestWebViewAudioPermission(android.webkit.PermissionRequest request) {
+        if (request == null) {
+            return;
+        }
+        Uri origin = request.getOrigin();
+        boolean isUnified = CoreRuntimeState.UI_MODE_UNIFIED.equals(CoreRuntimeState.effectiveUiMode);
+        int expectedPort = androidBridge != null
+                ? androidBridge.getEnginePort()
+                : (isUnified ? CoreRuntimeState.hubPort : CoreRuntimeState.httpsPort);
+        String scheme = origin != null ? origin.getScheme() : null;
+        boolean validScheme = isUnified
+                ? "http".equalsIgnoreCase(scheme)
+                : "https".equalsIgnoreCase(scheme);
+        boolean trustedOrigin = origin != null
+                && validScheme
+                && com.agy.util.LoopbackHost.isLoopback(origin.getHost())
+                && expectedPort > 0
+                && origin.getPort() == expectedPort;
+        if (!trustedOrigin) {
+            Log.w(TAG, "Denied WebView audio permission from untrusted origin");
+            try {
+                request.deny();
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
+        if (this.pendingWebPermissionRequest != null && this.pendingWebPermissionRequest != request) {
+            try {
+                this.pendingWebPermissionRequest.deny();
+            } catch (Throwable ignored) {
+            }
+        }
         this.pendingWebPermissionRequest = request;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQUEST_AUDIO_PERMISSION);
-        } else if (request != null) {
+        } else {
             request.grant(request.getResources());
             this.pendingWebPermissionRequest = null;
         }

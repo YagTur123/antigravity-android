@@ -17,6 +17,12 @@ var LANG_UI_TEXT = {
     rowDesc: 'Elige el idioma de menús, ajustes y cuadros de diálogo.',
     autoLabel: 'Automático (Sistema)'
   },
+  tr: {
+    sectionTitle: 'Dil',
+    rowTitle: 'Uygulama Dili',
+    rowDesc: 'Menüler, ayarlar ve iletişim kutuları için görüntüleme dilini seçin.',
+    autoLabel: 'Otomatik (Sistem)'
+  },
   ru: {
     sectionTitle: 'Язык',
     rowTitle: 'Язык приложения',
@@ -42,6 +48,12 @@ var LANG_UI_TEXT = {
     autoLabel: '自動（跟隨系統）'
   }
 };
+
+function asciiUpperBadge(raw) {
+  return String(raw || '').replace(/[a-z]/g, function(ch) {
+    return String.fromCharCode(ch.charCodeAt(0) - 32);
+  });
+}
 
 function getLangUiCopy() {
   return LANG_UI_TEXT[currentLang] || LANG_UI_TEXT.en;
@@ -129,7 +141,8 @@ function renderSettingsLanguageSection() {
     var badgeSpan = document.createElement('span');
     badgeSpan.id = 'agy-settings-lang-badge';
     badgeSpan.setAttribute('data-no-i18n', '1');
-    badgeSpan.className = 'text-[10px] font-semibold leading-none bg-secondary text-secondary-foreground px-1.5 py-0.5 rounded-full select-none border border-border uppercase';
+    badgeSpan.setAttribute('lang', 'en');
+    badgeSpan.className = 'text-[10px] font-semibold leading-none bg-secondary text-secondary-foreground px-1.5 py-0.5 rounded-full select-none border border-border';
 
     titleLine.appendChild(labelSpan);
     titleLine.appendChild(badgeSpan);
@@ -155,6 +168,7 @@ function renderSettingsLanguageSection() {
       { value: 'auto', id: 'agy-settings-lang-opt-auto', text: copy.autoLabel },
       { value: 'en', id: 'agy-settings-lang-opt-en', text: 'English' },
       { value: 'es', id: 'agy-settings-lang-opt-es', text: 'Español' },
+      { value: 'tr', id: 'agy-settings-lang-opt-tr', text: 'Türkçe' },
       { value: 'ru', id: 'agy-settings-lang-opt-ru', text: 'Русский' },
       { value: 'ar', id: 'agy-settings-lang-opt-ar', text: 'العربية' },
       { value: 'zh-cn', id: 'agy-settings-lang-opt-zh-cn', text: '简体中文' },
@@ -197,7 +211,8 @@ function renderSettingsLanguageSection() {
     if (titleEl && titleEl.textContent !== copy.rowTitle) titleEl.textContent = copy.rowTitle;
     if (descEl && descEl.textContent !== copy.rowDesc) descEl.textContent = copy.rowDesc;
     if (badgeEl) {
-      var bTxt = currentMode === 'auto' ? ('AUTO · ' + currentLang.toUpperCase()) : currentLang.toUpperCase();
+      var upLang = asciiUpperBadge(currentLang);
+      var bTxt = currentMode === 'auto' ? ('AUTO · ' + upLang) : upLang;
       if (badgeEl.textContent !== bTxt) badgeEl.textContent = bTxt;
     }
     if (autoOptEl && autoOptEl.textContent !== copy.autoLabel) {

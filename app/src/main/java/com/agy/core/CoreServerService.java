@@ -21,6 +21,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Foreground host for the patched core (language_server). Manages smart
@@ -45,9 +48,19 @@ public final class CoreServerService extends Service {
     private WakeLockHolder wakeLock;
     private OpenUrlWatcher openUrlWatcher;
     private CoreProcessSupervisor supervisor;
+    private UnifiedHubSupervisor unifiedSupervisor;
     private UsbOtgBridgeServer usbOtgBridge;
+    private final Object supervisorLock = new Object();
+    private volatile boolean serviceDestroyed = false;
 
     private final Handler powerHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService daemonCheckExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "AgyPowerDaemonCheck");
+        t.setDaemon(true);
+        return t;
+    });
+    private final AtomicBoolean daemonCheckInFlight = new AtomicBoolean(false);
+    private volatile boolean cachedDaemonTasksActive = false;
     private long idleSinceMs = 0L;
     private boolean powerLoopActive = false;
 
@@ -57,6 +70,7 @@ public final class CoreServerService extends Service {
             if (!powerLoopActive) {
                 return;
             }
+            refreshDaemonTasksAsync();
             evaluatePowerState();
             if (powerLoopActive) {
                 powerHandler.postDelayed(this, POWER_CHECK_INTERVAL_MS);
@@ -101,8 +115,13 @@ public final class CoreServerService extends Service {
             return;
         }
         final android.content.Context appCtx = context.getApplicationContext();
-        final int port = CoreRuntimeState.httpsPort > 0 ? CoreRuntimeState.httpsPort : 45157;
+        final boolean wasUnified = CoreRuntimeState.UI_MODE_UNIFIED.equals(CoreRuntimeState.effectiveUiMode);
+        final int port = (wasUnified && CoreRuntimeState.hubPort > 0)
+                ? CoreRuntimeState.hubPort
+                : (CoreRuntimeState.httpsPort > 0 ? CoreRuntimeState.httpsPort : 45157);
         CoreRuntimeState.serverUrl = null;
+        CoreRuntimeState.hubPort = 0;
+        CoreRuntimeState.hubToken = "";
         new Handler(Looper.getMainLooper()).post(() -> {
             MainActivity act = MainActivity.activeActivity;
             if (act != null && !act.isFinishing() && !act.isDestroyed()) {
@@ -165,6 +184,9 @@ public final class CoreServerService extends Service {
         CoreRuntimeState.restarting = false;
         CoreRuntimeState.lastError = null;
         CoreRuntimeState.serverUrl = null;
+        CoreRuntimeState.hubPort = 0;
+        CoreRuntimeState.hubToken = "";
+        serviceDestroyed = false;
 
         ForegroundNotification.start(this);
         wakeLock = new WakeLockHolder();
@@ -175,29 +197,51 @@ public final class CoreServerService extends Service {
         usbOtgBridge = new UsbOtgBridgeServer(this);
         usbOtgBridge.start();
 
-        supervisor = new CoreProcessSupervisor(this, runtime, openUrlWatcher);
-        supervisor.start();
+        String requestedMode = CoreRuntimeState.loadRequestedUiMode(this);
+        synchronized (supervisorLock) {
+            if (CoreRuntimeState.UI_MODE_UNIFIED.equals(requestedMode)) {
+                Log.i(TAG, "requestedUiMode=unified -> starting UnifiedHubSupervisor");
+                CoreRuntimeState.effectiveUiMode = CoreRuntimeState.UI_MODE_UNIFIED;
+                unifiedSupervisor = new UnifiedHubSupervisor(this, openUrlWatcher, this::fallbackToLegacy);
+                unifiedSupervisor.start();
+            } else {
+                Log.i(TAG, "requestedUiMode=legacy -> starting CoreProcessSupervisor");
+                CoreRuntimeState.effectiveUiMode = CoreRuntimeState.UI_MODE_LEGACY;
+                supervisor = new CoreProcessSupervisor(this, runtime, openUrlWatcher);
+                supervisor.start();
+            }
+        }
 
         new ShizukuBridge(this).applyBackgroundSurvivabilityTweaksAsync();
 
         powerLoopActive = true;
         idleSinceMs = 0L;
+        refreshDaemonTasksAsync();
         evaluatePowerState();
         powerHandler.postDelayed(powerTick, POWER_CHECK_INTERVAL_MS);
     }
 
     @Override
     public void onDestroy() {
+        serviceDestroyed = true;
         powerLoopActive = false;
         powerHandler.removeCallbacksAndMessages(null);
+        daemonCheckExecutor.shutdownNow();
         if (runningInstance == this) {
             runningInstance = null;
         }
         CoreRuntimeState.serviceRunning = false;
 
         // Intentional stop: the watchdog must not treat the exit as a crash.
-        if (supervisor != null) {
-            supervisor.stop();
+        synchronized (supervisorLock) {
+            if (unifiedSupervisor != null) {
+                unifiedSupervisor.stop();
+                unifiedSupervisor = null;
+            }
+            if (supervisor != null) {
+                supervisor.stop();
+                supervisor = null;
+            }
         }
         if (usbOtgBridge != null) {
             usbOtgBridge.stop();
@@ -210,9 +254,36 @@ public final class CoreServerService extends Service {
         }
         CoreRuntimeState.wakeLockHeld = false;
         CoreRuntimeState.serverUrl = null;
+        CoreRuntimeState.hubPort = 0;
+        CoreRuntimeState.hubToken = "";
+        CoreRuntimeState.effectiveUiMode = CoreRuntimeState.UI_MODE_LEGACY;
         CoreRuntimeState.lastError = null;
         CoreRuntimeState.restarting = false;
         super.onDestroy();
+    }
+
+    private void fallbackToLegacy(String reason) {
+        synchronized (supervisorLock) {
+            if (serviceDestroyed || CoreRuntimeState.intentionalStop) {
+                return;
+            }
+            Log.w(TAG, "Falling back to Legacy AGY UI: " + reason);
+            if (unifiedSupervisor != null) {
+                unifiedSupervisor.stop();
+                unifiedSupervisor = null;
+            }
+            // Preserve requestedUiMode so user preference isn't overwritten on transient failure.
+            CoreRuntimeState.effectiveUiMode = CoreRuntimeState.UI_MODE_LEGACY;
+            CoreRuntimeState.hubPort = 0;
+            CoreRuntimeState.hubToken = "";
+            CoreRuntimeState.serverUrl = null;
+            CoreRuntimeState.lastError = null;
+            CoreRuntimeState.restarting = false;
+            if (supervisor == null) {
+                supervisor = new CoreProcessSupervisor(this, runtime, openUrlWatcher);
+                supervisor.start();
+            }
+        }
     }
 
     @Override
@@ -305,11 +376,13 @@ public final class CoreServerService extends Service {
 
         if (wakeLock != null) {
             boolean wasHeld = wakeLock.isHeld();
-            if (needWakeLock && !wasHeld) {
+            if (needWakeLock) {
                 wakeLock.acquire(this);
-                Log.i(TAG, "wakelock acquired (fg=" + inForeground
-                        + ", activeWork=" + activeWork + ", always=" + keepAwakeAlways + ")");
-            } else if (!needWakeLock && wasHeld) {
+                if (!wasHeld) {
+                    Log.i(TAG, "wakelock acquired (fg=" + inForeground
+                            + ", activeWork=" + activeWork + ", always=" + keepAwakeAlways + ")");
+                }
+            } else if (wasHeld) {
                 wakeLock.release();
                 Log.i(TAG, "wakelock released (idle in background)");
             }
@@ -341,6 +414,32 @@ public final class CoreServerService extends Service {
         }
     }
 
+    private void refreshDaemonTasksAsync() {
+        if (!powerLoopActive || serviceDestroyed || daemonCheckExecutor.isShutdown()) {
+            return;
+        }
+        if (!daemonCheckInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        final File filesDir = getFilesDir();
+        try {
+            daemonCheckExecutor.execute(() -> {
+                try {
+                    boolean active = hasActiveAgyDaemonTasks(filesDir);
+                    boolean prev = cachedDaemonTasksActive;
+                    cachedDaemonTasksActive = active;
+                    if (active != prev && powerLoopActive && !serviceDestroyed) {
+                        powerHandler.post(this::evaluatePowerState);
+                    }
+                } finally {
+                    daemonCheckInFlight.set(false);
+                }
+            });
+        } catch (Throwable ignored) {
+            daemonCheckInFlight.set(false);
+        }
+    }
+
     private boolean hasActiveBackgroundWork() {
         return hasActiveBackgroundWork(System.currentTimeMillis());
     }
@@ -353,7 +452,7 @@ public final class CoreServerService extends Service {
         if (lastAgent > 0L && (now - lastAgent) < AGENT_ACTIVITY_LEASE_MS) {
             return true;
         }
-        return hasActiveAgyDaemonTasks(getFilesDir());
+        return cachedDaemonTasksActive;
     }
 
     /**

@@ -9,6 +9,7 @@
 
 log "[5/9] assets/web + bus"
 bash "$WEB_DIR/build.sh" || die "web/build.sh failed"
+rm -rf "$STAGE_ASSETS/web"
 cp -a "$WEB_DIR" "$STAGE_ASSETS/web"
 # prune build-only inputs from the shipped assets
 rm -rf "$STAGE_ASSETS/web/src" "$STAGE_ASSETS/web/build.sh" "$STAGE_ASSETS/web/patch_main.py" "$STAGE_ASSETS/web/src.manifest"
