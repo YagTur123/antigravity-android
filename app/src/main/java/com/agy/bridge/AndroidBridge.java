@@ -152,6 +152,77 @@ public final class AndroidBridge {
     }
 
     @JavascriptInterface
+    public boolean isFullscreen() {
+        return ui.isFullscreen();
+    }
+
+    @JavascriptInterface
+    public void setFullscreenAuth(String authToken, boolean enabled) {
+        if (!isAuthorized(authToken)) return;
+        ui.setFullscreen(enabled);
+    }
+
+    @JavascriptInterface
+    public void toggleFullscreenAuth(String authToken) {
+        if (!isAuthorized(authToken)) return;
+        ui.toggleFullscreen();
+    }
+
+    @JavascriptInterface
+    public String getInputEnvironmentAuth(String authToken) {
+        if (!isAuthorized(authToken)) return "{}";
+        return ui.getInputEnvironment();
+    }
+
+    @JavascriptInterface
+    public void openDirectoryPickerAuth(String authToken) {
+        if (!isAuthorized(authToken)) return;
+        ui.openDirectoryPicker();
+    }
+
+    @JavascriptInterface
+    public void importChatsFromFolderAuth(String authToken) {
+        if (!isAuthorized(authToken)) return;
+        ui.importChatsFromFolder();
+    }
+
+    @JavascriptInterface
+    public void importChatsFromFileAuth(String authToken) {
+        if (!isAuthorized(authToken)) return;
+        ui.importChatsFromFile();
+    }
+
+    @JavascriptInterface
+    public void exportChatsBackupAuth(String authToken) {
+        if (!isAuthorized(authToken)) return;
+        ui.exportChatsBackup();
+    }
+
+    @JavascriptInterface
+    public void syncFromTermuxAuth(String authToken) {
+        if (!isAuthorized(authToken)) return;
+        ui.syncFromTermux();
+    }
+
+    @JavascriptInterface
+    public void notifyTaskCompleteAuth(String authToken, String title, String body) {
+        if (!isAuthorized(authToken)) return;
+        com.agy.util.TaskNotifier.notifyIfBackground(appContext, title, body);
+    }
+
+    @JavascriptInterface
+    public void requestIgnoreBatteryOptimizationsAuth(String authToken) {
+        if (!isAuthorized(authToken)) return;
+        ui.requestIgnoreBatteryOptimizations();
+    }
+
+    @JavascriptInterface
+    public void restartCoreAuth(String authToken) {
+        if (!isAuthorized(authToken)) return;
+        ui.restartCore();
+    }
+
+    @JavascriptInterface
     public boolean isEngineReady() {
         return engine.isReady();
     }

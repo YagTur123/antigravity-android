@@ -8,6 +8,7 @@ function installTaps(doc) {
     var style = doc.createElement('style');
     style.setAttribute('data-agy', 'web-optimizations');
     style.textContent =
+      'html,body{overscroll-behavior:contain;}' +
       'button,a,[role="button"],input,select,textarea{touch-action:manipulation;}';
     (doc.head || doc.documentElement).appendChild(style);
   } catch (e) {}

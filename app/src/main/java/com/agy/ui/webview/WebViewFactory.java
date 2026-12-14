@@ -28,14 +28,20 @@ public final class WebViewFactory {
         view.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                    ((WebView) v).requestFocus(View.FOCUS_DOWN);
+                if (event.getAction() == MotionEvent.ACTION_DOWN && !v.hasFocus()) {
+                    v.requestFocus();
                 }
                 return false;
             }
         });
 
         WebSettingsFactory.configure(view);
+
+        // Prevent Samsung/Android Stylus Handwriting hijack over WebView inputs/buttons.
+        try {
+            java.lang.reflect.Method m = View.class.getMethod("setAutoHandwritingEnabled", boolean.class);
+            m.invoke(view, false);
+        } catch (Throwable ignored) {}
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
             boolean isDevBuild = context != null && "com.agy.dev".equals(context.getPackageName());

@@ -18,7 +18,7 @@ public final class AppLifecycle {
     }
 
     public static void pauseTimers(WebView webView) {
-        WebViewLifecycle.resumeTimers(webView);
+        WebViewLifecycle.pause(webView);
     }
 
     public static void trimMemory(int level, Handler handler, WebViewHost host) {

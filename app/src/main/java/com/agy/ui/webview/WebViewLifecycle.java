@@ -27,6 +27,23 @@ public final class WebViewLifecycle {
         }
     }
 
+    /**
+     * Keep WebView audio, WebRTC mic capture, and JS timers alive when the
+     * activity moves to the background so voice calls and agent streams do not drop.
+     */
+    public static void pause(WebView webView) {
+        if (webView == null) {
+            return;
+        }
+        try {
+            webView.evaluateJavascript(
+                    "(function(){ try { window.dispatchEvent(new CustomEvent('agy:host-pause')); } catch(e){} })();",
+                    null);
+        } catch (Exception e) {
+            Log.w(TAG, "failed to dispatch host-pause", e);
+        }
+    }
+
     public static void resumeTimers(WebView webView) {
         if (webView == null) {
             return;

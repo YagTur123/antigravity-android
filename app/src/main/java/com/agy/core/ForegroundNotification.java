@@ -18,6 +18,7 @@ public final class ForegroundNotification {
     public static final String CHANNEL_ID = "core_channel";
     private static final int REQ_OPEN_APP = 1001;
     private static final int REQ_STOP_CORE = 1002;
+    private static final int FGS_TYPE_MICROPHONE = 128;
 
     private ForegroundNotification() {
     }
@@ -79,7 +80,19 @@ public final class ForegroundNotification {
         }
 
         Notification notification = builder.build();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            int fgsType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+            if (service.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                fgsType |= FGS_TYPE_MICROPHONE;
+            }
+            try {
+                service.startForeground(NOTIFICATION_ID, notification, fgsType);
+            } catch (Throwable t) {
+                service.startForeground(NOTIFICATION_ID, notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             service.startForeground(NOTIFICATION_ID, notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         } else {

@@ -55,8 +55,12 @@ public class MainActivity extends Activity
     private static final int REQUEST_AUDIO_PERMISSION = 1003;
     private static final int REQUEST_BACKUP_EXPORT = 1004;
     private static final int REQUEST_BACKUP_RESTORE = 1005;
+    public static final int REQUEST_DIR_CHOOSER = 2002;
+    public static final int REQUEST_CHAT_IMPORT_DIR = 2003;
+    public static final int REQUEST_CHAT_IMPORT_FILE = 2004;
     private static final long SPLASH_TIMEOUT_MS = 45000;
     private static final long POLL_INTERVAL_MS = 50;
+    private static final long BACK_EXIT_WINDOW_MS = 2000L;
 
     public static volatile MainActivity activeActivity;
 
@@ -78,6 +82,10 @@ public class MainActivity extends Activity
     private boolean appLoaded = false;
     private int loadedGeneration = -1;
     private long splashDeadline;
+    private boolean fullscreenMode = false;
+    private volatile boolean startupSyncInFlight = false;
+    private int lastImeBottomInset = -1;
+    private long lastBackPressMs = 0L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -167,13 +175,19 @@ public class MainActivity extends Activity
 
         splash.installExitAnimation(this);
 
+        fullscreenMode = DesktopModePrefs.isTablet(this);
+        if (fullscreenMode) {
+            setFullscreen(true);
+        }
+        installImeResizeWorkaround();
+
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
         CoreRuntimeState.uiInForeground = true;
         notificationPermissionSynced = Build.VERSION.SDK_INT < 33
                 || checkSelfPermission("android.permission.POST_NOTIFICATIONS")
                 == PackageManager.PERMISSION_GRANTED;
         requestStoragePermissions();
-        startCoreService();
+        runStartupTermuxAutoSyncAndStartCore();
 
         handler.postDelayed(pollServer, 30);
         handleUpdateNotificationIntent(getIntent());
@@ -253,6 +267,90 @@ public class MainActivity extends Activity
         } else {
             DesktopModePrefs.setDesktopMode(this, enabled);
         }
+    }
+
+    public boolean isFullscreen() {
+        return fullscreenMode;
+    }
+
+    public void setFullscreen(boolean enabled) {
+        fullscreenMode = enabled;
+        View decor = getWindow().getDecorView();
+        if (enabled) {
+            decor.setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        } else {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        }
+    }
+
+    public void toggleFullscreen() {
+        setFullscreen(!fullscreenMode);
+    }
+
+    private void installImeResizeWorkaround() {
+        if (rootLayout == null) {
+            return;
+        }
+        rootLayout.getViewTreeObserver().addOnGlobalLayoutListener(
+                new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override
+                    public void onGlobalLayout() {
+                        if (rootLayout == null) {
+                            return;
+                        }
+                        if (!fullscreenMode) {
+                            if (lastImeBottomInset != 0) {
+                                lastImeBottomInset = 0;
+                                rootLayout.setPadding(0, 0, 0, 0);
+                                rootLayout.requestLayout();
+                            }
+                            return;
+                        }
+                        android.graphics.Rect r = new android.graphics.Rect();
+                        rootLayout.getWindowVisibleDisplayFrame(r);
+                        int screenHeight = getWindow().getDecorView().getHeight();
+                        if (screenHeight <= 0) {
+                            return;
+                        }
+                        int keypadHeight = screenHeight - r.bottom;
+                        int bottomPad = (keypadHeight > screenHeight * 0.15) ? Math.max(0, keypadHeight) : 0;
+                        if (bottomPad != lastImeBottomInset) {
+                            lastImeBottomInset = bottomPad;
+                            rootLayout.setPadding(0, 0, 0, bottomPad);
+                            rootLayout.requestLayout();
+                        }
+                    }
+                });
+    }
+
+    public String getInputEnvironmentJson() {
+        Configuration config = getResources().getConfiguration();
+        boolean dex = (config.uiMode & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_DESK;
+        if (!dex) {
+            try {
+                java.lang.reflect.Field f = Configuration.class.getField("semDesktopModeEnabled");
+                if (f.getInt(config) == 1) {
+                    dex = true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        boolean hardKeyboard = config.keyboard != Configuration.KEYBOARD_NOKEYS
+                && config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO;
+        boolean multiWindow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode();
+        int swDp = config.smallestScreenWidthDp;
+        boolean phone = !DesktopModePrefs.isTablet(this);
+        return "{\"dex\":" + dex
+                + ",\"hardKeyboard\":" + hardKeyboard
+                + ",\"multiWindow\":" + multiWindow
+                + ",\"phone\":" + phone
+                + ",\"swDp\":" + swDp + "}";
     }
 
     /** Prepares the splash and deadline before BackupManager stops and restarts CoreServerService. */
@@ -390,6 +488,10 @@ public class MainActivity extends Activity
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         refreshTheme();
+        if (webViewHost != null && webViewHost.getWebView() != null) {
+            webViewHost.getWebView().evaluateJavascript(
+                    "window.__agOnInputEnvChanged && window.__agOnInputEnvChanged();", null);
+        }
     }
 
     @Override
@@ -417,7 +519,7 @@ public class MainActivity extends Activity
         super.onResume();
         activeActivity = this;
         CoreRuntimeState.uiInForeground = true;
-        if (!CoreRuntimeState.serviceRunning) {
+        if (!CoreRuntimeState.serviceRunning && !startupSyncInFlight) {
             Log.i(TAG, "onResume: CoreServerService is stopped; restarting core cleanly");
             appLoaded = false;
             loadedGeneration = -1;
@@ -436,6 +538,9 @@ public class MainActivity extends Activity
                     .onActivityResumed(this, webViewHost.getWebView());
         }
         refreshTheme();
+        if (fullscreenMode) {
+            setFullscreen(true);
+        }
         syncForegroundNotificationIfPermitted();
         handler.postDelayed(this::requestStartupRuntimePermissionsIfNeeded, 700);
     }
@@ -443,9 +548,22 @@ public class MainActivity extends Activity
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && fullscreenMode) {
+            setFullscreen(true);
+        }
         if (hasFocus && !startupAudioPermissionRequested) {
             handler.postDelayed(this::requestStartupRuntimePermissionsIfNeeded, 350);
         }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN
+                && event.getKeyCode() == android.view.KeyEvent.KEYCODE_F11) {
+            toggleFullscreen();
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     private void syncForegroundNotificationIfPermitted() {
@@ -497,8 +615,50 @@ public class MainActivity extends Activity
 
     @Override
     public void onBackPressed() {
-        if (!BackNavigator.handle(webViewHost != null ? webViewHost.getWebView() : null)) {
-            super.onBackPressed();
+        final WebView wv = webViewHost != null ? webViewHost.getWebView() : null;
+        if (wv != null) {
+            wv.evaluateJavascript(
+                    "(function(){try{return !!(window.__agHandleBack&&window.__agHandleBack());}catch(e){return false;}})()",
+                    new ValueCallback<String>() {
+                        @Override
+                        public void onReceiveValue(String value) {
+                            if ("true".equals(value)) {
+                                return;
+                            }
+                            if (BackNavigator.handle(wv)) {
+                                return;
+                            }
+                            handleDoubleBackExit(false);
+                        }
+                    });
+            return;
+        }
+        handleDoubleBackExit(true);
+    }
+
+    private void handleDoubleBackExit(boolean useSuper) {
+        long now = System.currentTimeMillis();
+        if (now - lastBackPressMs < BACK_EXIT_WINDOW_MS) {
+            if (useSuper) {
+                super.onBackPressed();
+            } else {
+                finish();
+            }
+        } else {
+            lastBackPressMs = now;
+            String msg = com.agy.i18n.AppLanguageManager.tr(
+                    this,
+                    "Press back again to exit",
+                    "Pulsa atrás de nuevo para salir",
+                    "اضغط رجوع مرة أخرى للخروج",
+                    "再按一次返回退出",
+                    "再按一次返回離開",
+                    "Нажмите назад ещё раз для выхода");
+            android.widget.Toast.makeText(
+                    this,
+                    msg,
+                    android.widget.Toast.LENGTH_SHORT
+            ).show();
         }
     }
 
@@ -624,9 +784,209 @@ public class MainActivity extends Activity
         }
     }
 
+    public void launchDirectoryPicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(intent, REQUEST_DIR_CHOOSER);
+        } catch (Throwable t) {
+            Log.w(TAG, "Cannot launch directory picker: " + t.getMessage());
+            if (webViewHost != null && webViewHost.getWebView() != null) {
+                webViewHost.getWebView().evaluateJavascript(
+                        "window.__onDirectoryPicked && window.__onDirectoryPicked(null);", null);
+            }
+        }
+    }
+
+    public void launchChatImportFolderPicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(intent, REQUEST_CHAT_IMPORT_DIR);
+        } catch (Throwable t) {
+            deliverChatTransferResult("{\"ok\":false,\"error\":\"Klasör seçici açılamadı.\"}");
+        }
+    }
+
+    public void launchChatImportFilePicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            startActivityForResult(intent, REQUEST_CHAT_IMPORT_FILE);
+        } catch (Throwable t) {
+            deliverChatTransferResult("{\"ok\":false,\"error\":\"Dosya seçici açılamadı.\"}");
+        }
+    }
+
+    public void exportChatsBackup() {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String json = com.agy.util.ChatTransferManager.exportToZip(MainActivity.this);
+                deliverChatTransferResult(json);
+            }
+        }).start();
+    }
+
+    private void deliverChatTransferResult(final String json) {
+        if (webViewHost == null || webViewHost.getWebView() == null) {
+            return;
+        }
+        webViewHost.getWebView().post(new Runnable() {
+            @Override
+            public void run() {
+                webViewHost.getWebView().evaluateJavascript(
+                        "window.__onChatTransferDone && window.__onChatTransferDone(" + json + ");", null);
+            }
+        });
+    }
+
+    public void restartCoreSoft() {
+        splash.clearFatal();
+        appLoaded = false;
+        loadedGeneration = -1;
+        splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
+        splash.showLoading();
+        CoreServiceLauncher.stop(this);
+        handler.removeCallbacks(pollServer);
+        handler.post(pollServer);
+        handler.postDelayed(this::startCoreService, 500);
+    }
+
+    public void requestIgnoreBatteryOptimizations() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return;
+        }
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                String msg = com.agy.i18n.AppLanguageManager.tr(
+                        this,
+                        "Battery optimization is already disabled",
+                        "La optimización de batería ya está desactivada",
+                        "تحسين البطارية معطل بالفعل",
+                        "电池优化已关闭",
+                        "電池最佳化已關閉",
+                        "Оптимизация батареи уже отключена");
+                android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Intent intent = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void runStartupTermuxAutoSyncAndStartCore() {
+        startupSyncInFlight = true;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String json = com.agy.util.ChatTransferManager.autoSyncFromTermuxBridge(MainActivity.this);
+                    Log.i(TAG, "startup termux auto-sync: " + json);
+                } finally {
+                    handler.post(() -> {
+                        startupSyncInFlight = false;
+                        if (!isFinishing() && !isDestroyed() && !CoreRuntimeState.serviceRunning) {
+                            startCoreService();
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    public void syncFromTermuxShared() {
+        CoreServiceLauncher.stop(this);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Thread.sleep(400);
+                } catch (InterruptedException ignored) {
+                }
+                String json = com.agy.util.ChatTransferManager.autoSyncFromTermuxBridge(MainActivity.this);
+                deliverChatTransferResult(json);
+                handler.postDelayed(MainActivity.this::restartCoreSoft, 300);
+            }
+        }).start();
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_CHAT_IMPORT_DIR) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                final String resolved = com.agy.util.DocumentsContractHelper.resolveTreeUriToPath(this, data.getData());
+                CoreServiceLauncher.stop(this);
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            Thread.sleep(400);
+                        } catch (InterruptedException ignored) {
+                        }
+                        String json = com.agy.util.ChatTransferManager.importFromFolder(
+                                MainActivity.this, resolved != null ? new java.io.File(resolved) : null);
+                        deliverChatTransferResult(json);
+                        handler.postDelayed(MainActivity.this::restartCoreSoft, 500);
+                    }
+                }).start();
+            }
+            return;
+        }
+        if (requestCode == REQUEST_CHAT_IMPORT_FILE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                final Uri fileUri = data.getData();
+                CoreServiceLauncher.stop(this);
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            Thread.sleep(400);
+                        } catch (InterruptedException ignored) {
+                        }
+                        String json = com.agy.util.ChatTransferManager.importFromUri(MainActivity.this, fileUri);
+                        deliverChatTransferResult(json);
+                        handler.postDelayed(MainActivity.this::restartCoreSoft, 500);
+                    }
+                }).start();
+            }
+            return;
+        }
+        if (requestCode == REQUEST_DIR_CHOOSER) {
+            String realPath = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                Uri treeUri = data.getData();
+                try {
+                    grantUriPermission(getPackageName(), treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Throwable ignored) {}
+                try {
+                    getContentResolver().takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Throwable ignored) {}
+                realPath = com.agy.util.DocumentsContractHelper.resolveTreeUriToPath(this, treeUri);
+            }
+            if (webViewHost != null && webViewHost.getWebView() != null) {
+                final String path = realPath;
+                webViewHost.getWebView().post(new Runnable() {
+                    @Override
+                    public void run() {
+                        String jsArg = path != null ? org.json.JSONObject.quote(path) : "null";
+                        webViewHost.getWebView().evaluateJavascript(
+                                "window.__onDirectoryPicked && window.__onDirectoryPicked(" + jsArg + ");", null);
+                    }
+                });
+            }
+            return;
+        }
         if (requestCode == REQUEST_FILE_CHOOSER) {
             if (filePathCallback != null) {
                 Uri[] results = null;

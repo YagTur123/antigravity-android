@@ -35,6 +35,10 @@ src/patches/web_optimizations/taps.js
 src/patches/web_optimizations/viewport.js
 src/patches/web_optimizations/gpu.js
 src/patches/web_optimizations/toolbar-prefs.js
+src/patches/web_optimizations/keyboard.js
+src/patches/web_optimizations/tablet_ui.js
+src/patches/web_optimizations/tablet_dock.js
+src/patches/web_optimizations/android_settings.js
 src/patches/web_optimizations/public-api.js
 
 bundle iife patches/touch_model_menu.js

@@ -25,7 +25,9 @@
   <p>
     <a href="https://yhoanes.github.io/antigravity-android/"><b>Official Website &amp; Benchmarks</b></a> &nbsp;&bull;&nbsp;
     <a href="https://github.com/Yhoanes/antigravity-android/releases/latest"><b>Download Signed APK (v2.40.1)</b></a> &nbsp;&bull;&nbsp;
-    <a href="https://github.com/Yhoanes/antigravity-android-plugins"><b>ARM64 Plugin Marketplace</b></a>
+    <a href="https://github.com/Yhoanes/antigravity-android-plugins"><b>ARM64 Plugin Marketplace</b></a> &nbsp;&bull;&nbsp;
+    <a href="RELEASE_NOTES.md"><b>Release Notes</b></a> &nbsp;&bull;&nbsp;
+    <a href="SECURITY.md"><b>Security Policy</b></a>
   </p>
 
   <!-- arm64-suite-badges -->
@@ -227,7 +229,7 @@ Real-world test: the agent authored a custom Python I/O benchmark and executed m
     <td width="33%" valign="top" style="border: 1px solid rgba(128, 128, 128, 0.2); border-radius: 12px; padding: 16px;">
       <p><font size="4"><b>1. Download APK</b></font></p>
       <p><font color="#7d8590">Releases are available under <a href="https://github.com/Yhoanes/antigravity-android/releases">Releases</a>:<br/><br/>
-      &bull; <b><code>Antigravity-v2.40.0.apk</code></b> — production-signed RSA-4096 release with native Rust <code>agy-box</code> engine, Android 7–10 seccomp <code>pidfd_open</code>/<code>copy_file_range</code>, ARMv8.0-A unmasked <code>SIGILL</code> + <code>SA_ONSTACK</code> compatibility &amp; kernel <code>CONFIG_USER_NS=n</code> support, hardened SAF <code>DocumentsProvider</code> for rootless external file access, smart on-demand <code>PARTIAL_WAKE_LOCK</code> &amp; idle auto-stop power controls, bundled Bionic toolchain, loopback USB-C OTG bridge, multi-language UI (English, Español, Русский, العربية, 简体中文, 繁體中文), Smart Android Marketplace, portable Backup &amp; Restore, and in-app OTA updater.<br/><br/>
+      &bull; <b><code>antigravity.apk</code> (<code>v2.40.1</code>)</b> — production-signed release with native Rust <code>agy-box</code> engine, Android 7–10 seccomp <code>pidfd_open</code>/<code>copy_file_range</code>, ARMv8.0-A unmasked <code>SIGILL</code> + <code>SA_ONSTACK</code> compatibility &amp; kernel <code>CONFIG_USER_NS=n</code> support, hardened SAF <code>DocumentsProvider</code> for rootless external file access, smart on-demand <code>PARTIAL_WAKE_LOCK</code> &amp; idle auto-stop power controls, bundled Bionic toolchain, loopback USB-C OTG bridge, multi-language UI (English, Español, Русский, العربية, 简体中文, 繁體中文), Smart Android Marketplace, portable Backup &amp; Restore, and in-app OTA updater.<br/><br/>
       <i>Seamless 1-tap in-app OTA updates (<b>Restart to Update</b>) and in-place upgrades are supported across versions.</i></font></p>
     </td>
     <td width="33%" valign="top" style="border: 1px solid rgba(128, 128, 128, 0.2); border-radius: 12px; padding: 16px;">
@@ -244,6 +246,19 @@ Real-world test: the agent authored a custom Python I/O benchmark and executed m
     </td>
   </tr>
 </table>
+
+---
+
+## Mobile, Tablet & Security Enhancements (`v2.40.1` Merged Features)
+
+| Capability | Implementation | Notes |
+| :--- | :--- | :--- |
+| **Dedicated `Android` Settings Tab** | `web/src/patches/web_optimizations/android_settings.js` | Separate native-styled `Android` pane alongside `#agy-application-settings-anchor` (`App`, `Language`, `Backup`, `Power`, `Toolbar`). |
+| **Galaxy S25 Phone & Tablet Modes** | `DesktopModePrefs`, `tablet_ui.js`, `tablet_dock.js`, `keyboard.js` | Compact phone mode (`swDp < 600`), 3-mode Tablet/S-Pen/Keyboard engine, S-Pen hover dock, AMOLED black, Quick Slash Bar, `F11` & `Ctrl+Shift+*` shortcuts. |
+| **Chat Transfer & Termux Sync** | `ChatTransferManager.java` | Folder/file/zip chat & skill import/export (`PathSafety` zip-slip & credential guarded) + serialized startup sync from `/storage/emulated/0/AntigravitySync`. |
+| **Background Audio & Notifications** | `ForegroundNotification.java`, `WebViewLifecycle.java`, `TaskNotifier.java` | `FOREGROUND_SERVICE_MICROPHONE` (`dataSync\|microphone`), timer-safe `agy:host-pause`, and background task completion alerts (`agy_task_done`). |
+| **VPN DNS Priority** | `DnsCollector.java`, `NetworkConfigWriter.java` | Prioritizes `1.1.1.1` / `8.8.8.8` over active VPNs with `options timeout:1 attempts:1` and no `rotate`. |
+| **Security Hardening** | `csrf.js`, `endpoints.js`, `start-antigravity`, [`SECURITY.md`](SECURITY.md) | Random CSRF generation + `; Secure` cookies, HTTPS loopback mapping, constant-time bridge auth, and [`RELEASE_NOTES.md`](RELEASE_NOTES.md). |
 
 ---
 

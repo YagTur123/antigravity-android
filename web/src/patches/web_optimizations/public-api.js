@@ -13,5 +13,18 @@ installTaps(doc);
 installViewport(global, doc);
 installGpu(doc);
 installToolbarPrefs(global, doc);
+installKeyboard(global, doc);
+installTabletUi(global, doc);
+installTabletDock(global, doc);
+installAndroidSettings(global, doc);
 
-global.__agWebOptimizations = { installed: true };
+global.__agWebOptimizations = {
+  installed: true,
+  tabletUi: global.__agTabletUi,
+  toggleDock: function () {
+    if (global.__agTabletDock) global.__agTabletDock.toggleDock();
+  },
+  toggleWorkspaceModal: function () {
+    if (global.__agTabletDock) global.__agTabletDock.toggleWorkspaceModal();
+  }
+};

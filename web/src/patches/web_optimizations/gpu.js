@@ -11,10 +11,9 @@ function installGpu(doc) {
       // per-element layers explode on Mali and saturate RenderThread.
       gpu.textContent =
         'main, [data-testid="chat-container"], .scrollable {' +
-        ' transform: translateZ(0);' +
         ' -webkit-overflow-scrolling: touch; }' +
         '[role="listitem"], .message-row, .artifact-viewer {' +
-        ' contain: layout style; }' +
+        ' contain: style; }' +
         '*{ -webkit-tap-highlight-color: transparent; }';
       (doc.head || doc.documentElement).appendChild(gpu);
     }
