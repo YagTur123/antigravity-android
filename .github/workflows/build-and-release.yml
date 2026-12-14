@@ -82,6 +82,12 @@ jobs:
 
       - name: Build Standard Release APK (dist/antigravity.apk)
         run: |
+          if [ -f "tools/debug.keystore" ]; then
+            export KEYSTORE="${GITHUB_WORKSPACE}/tools/debug.keystore"
+            export KEY_ALIAS="androiddebugkey"
+            export KEY_PASS="android"
+            export STORE_PASS="android"
+          fi
           DEV_MODE=0 REGION_BYPASS=0 bash build.sh
 
       - name: Compute Cryptographic Checksums
