@@ -1156,6 +1156,7 @@ var DICT_TR = {
   "File reads": "Dosya okumaları",
   "File writes": "Dosya yazmaları",
   "Files": "Dosyalar",
+  "Gallery": "Galeri",
   "Files Changed": "Değişen Dosyalar",
   "Files and resources in cloud workspaces": "Bulut çalışma alanlarındaki dosyalar ve kaynaklar",
   "Files modified by the agent in this conversation": "Ajanın bu konuşmada değiştirdiği dosyalar",

@@ -768,43 +768,102 @@ public class MainActivity extends Activity
         }
         this.filePathCallback = callback;
 
+        boolean allowMultiple = fileChooserParams != null
+                && fileChooserParams.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE;
+
+        // Detect media-only accept types (e.g. "image/*,video/*" from the + -> Gallery item)
+        List<String> validMimes = new ArrayList<>();
+        boolean hasMediaType = false;
+        boolean hasNonMediaType = false;
+        if (fileChooserParams != null) {
+            String[] acceptTypes = fileChooserParams.getAcceptTypes();
+            if (acceptTypes != null) {
+                for (String raw : acceptTypes) {
+                    if (raw == null) continue;
+                    for (String part : raw.split(",")) {
+                        String t = part.trim().toLowerCase(java.util.Locale.ROOT);
+                        if (t.isEmpty()) continue;
+                        if (t.contains("/")) {
+                            validMimes.add(t);
+                            if (t.startsWith("image/") || t.startsWith("video/")) {
+                                hasMediaType = true;
+                            } else {
+                                hasNonMediaType = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        boolean mediaOnly = hasMediaType && !hasNonMediaType;
+
+        Intent galleryIntent = new Intent(
+                Intent.ACTION_PICK,
+                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+        galleryIntent.setType("image/*");
+        galleryIntent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
+        if (allowMultiple) {
+            galleryIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        }
+
+        // 1. Direct Gallery launch when user tapped + -> Gallery (media-only accept)
+        if (mediaOnly) {
+            try {
+                if (galleryIntent.resolveActivity(getPackageManager()) != null) {
+                    startActivityForResult(galleryIntent, REQUEST_FILE_CHOOSER);
+                    return true;
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "Direct gallery ACTION_PICK failed: " + t.getMessage());
+            }
+            try {
+                Intent mediaGet = new Intent(Intent.ACTION_GET_CONTENT);
+                mediaGet.addCategory(Intent.CATEGORY_OPENABLE);
+                mediaGet.setType("image/*");
+                mediaGet.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
+                if (allowMultiple) {
+                    mediaGet.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                }
+                startActivityForResult(
+                        Intent.createChooser(mediaGet, "Select Media"), REQUEST_FILE_CHOOSER);
+                return true;
+            } catch (Throwable t) {
+                Log.w(TAG, "Media GET_CONTENT failed: " + t.getMessage());
+            }
+        }
+
         Intent chooserIntent = null;
 
-        // 1. Try standard intent built by Chromium WebChromeClient
+        // 2. Standard intent built by Chromium WebChromeClient + Gallery as initial chooser option
         if (fileChooserParams != null) {
             try {
                 Intent defaultIntent = fileChooserParams.createIntent();
                 if (defaultIntent != null) {
                     chooserIntent = Intent.createChooser(defaultIntent, "Select Media / Files");
+                    if (galleryIntent.resolveActivity(getPackageManager()) != null) {
+                        chooserIntent.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{galleryIntent});
+                    }
                 }
             } catch (Throwable t) {
                 Log.w(TAG, "fileChooserParams.createIntent failed: " + t.getMessage());
             }
         }
 
-        // 2. Fallback to universal ACTION_GET_CONTENT chooser (supports Gallery, Photos, Files)
+        // 3. Fallback to universal ACTION_GET_CONTENT chooser (supports Gallery, Photos, Files)
         if (chooserIntent == null) {
             Intent contentIntent = new Intent(Intent.ACTION_GET_CONTENT);
             contentIntent.addCategory(Intent.CATEGORY_OPENABLE);
             contentIntent.setType("*/*");
-            if (fileChooserParams != null) {
-                String[] acceptTypes = fileChooserParams.getAcceptTypes();
-                if (acceptTypes != null && acceptTypes.length > 0) {
-                    List<String> validMimes = new ArrayList<>();
-                    for (String type : acceptTypes) {
-                        if (type != null && type.contains("/")) {
-                            validMimes.add(type.trim());
-                        }
-                    }
-                    if (!validMimes.isEmpty()) {
-                        contentIntent.putExtra(Intent.EXTRA_MIME_TYPES, validMimes.toArray(new String[0]));
-                    }
-                }
-                if (fileChooserParams.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
-                    contentIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                }
+            if (!validMimes.isEmpty()) {
+                contentIntent.putExtra(Intent.EXTRA_MIME_TYPES, validMimes.toArray(new String[0]));
+            }
+            if (allowMultiple) {
+                contentIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
             }
             chooserIntent = Intent.createChooser(contentIntent, "Select Media / Files");
+            if (galleryIntent.resolveActivity(getPackageManager()) != null) {
+                chooserIntent.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{galleryIntent});
+            }
         }
 
         try {
@@ -816,8 +875,7 @@ public class MainActivity extends Activity
                 Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
                 fallback.addCategory(Intent.CATEGORY_OPENABLE);
                 fallback.setType("*/*");
-                if (fileChooserParams != null
-                        && fileChooserParams.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                if (allowMultiple) {
                     fallback.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 }
                 startActivityForResult(fallback, REQUEST_FILE_CHOOSER);

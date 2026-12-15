@@ -178,6 +178,25 @@ def apply_plugin_oauth_and_pdf_patch(content):
     return content
 
 
+def apply_composer_gallery_patch(content):
+    if "chat-composer-context-gallery" in content:
+        return content
+    target = (
+        'q&&F.createElement(TK,{"data-testid":"chat-composer-context-files",disabled:x,'
+        'icon:F.createElement(Px,{name:"attach_file",size:14,className:"h-3.5 w-3.5 shrink-0 text-secondary-foreground"}),'
+    )
+    replacement = (
+        'q&&F.createElement(TK,{"data-testid":"chat-composer-context-gallery",disabled:x,'
+        'icon:F.createElement(Px,{name:"image",size:14,className:"h-3.5 w-3.5 shrink-0 text-secondary-foreground"}),'
+        'description:v?F.createElement("span",{className:"block max-w-64 whitespace-normal break-words"},v):void 0,'
+        'className:"min-w-[120px]",'
+        'onClick:()=>{k(!1);var _el=C.current;if(_el){var _prev=_el.getAttribute("accept");_el.setAttribute("accept","image/*,video/*");B();setTimeout(()=>{if(_prev!=null)_el.setAttribute("accept",_prev);else _el.removeAttribute("accept")},800)}else B()}},'
+        'F.createElement("span",{className:"truncate"},"Gallery")),'
+        + target
+    )
+    return must_replace(content, target, replacement, "composer_context_gallery")
+
+
 def patch_main(file_path):
     if not os.path.isfile(file_path):
         print(f"[web-patch-2.40.0] file not found: {file_path}", file=sys.stderr)
@@ -201,7 +220,13 @@ def patch_main(file_path):
         and "window.Android.openUrl" in content
         and "if(b?.error){g(!1);return}" in content
     ):
-        print("[web-patch-2.40.0] main.js already patched (v2.40.0 Android UI + Application Tab + Smart Marketplace V3 + RootEB + OAuth/PDF)")
+        if "chat-composer-context-gallery" in content:
+            print("[web-patch-2.40.0] main.js already patched (v2.40.0 Android UI + Application Tab + Smart Marketplace V3 + RootEB + OAuth/PDF + Gallery)")
+            return True
+        content = apply_composer_gallery_patch(content)
+        with open(file_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(content)
+        print("[web-patch-2.40.0] Incrementally patched Android main.js (+ Gallery in Add Context menu)!")
         return True
 
     # 1a. E_() system theme resolver via window.Android.getTheme()
@@ -562,6 +587,7 @@ def patch_main(file_path):
     content = apply_lexical_composer_bidi_patch(content)
     content = apply_gemini_api_key_patch(content)
     content = apply_plugin_oauth_and_pdf_patch(content)
+    content = apply_composer_gallery_patch(content)
 
     assert "Desktop Mode" not in content, "Desktop Mode must not be present in Android main.js"
 
