@@ -179,60 +179,79 @@ def apply_plugin_oauth_and_pdf_patch(content):
 
 
 def apply_composer_gallery_patch(content):
-    if '"data-agy-attachment":"clipboard"' in content:
-        return content
+    if '"data-agy-attachment":"clipboard"' not in content:
+        files_target = (
+            'q&&F.createElement(TK,{"data-testid":"chat-composer-context-files",disabled:x,'
+            'icon:F.createElement(Px,{name:"attach_file",size:14,className:"h-3.5 w-3.5 shrink-0 text-secondary-foreground"}),\n'
+            'description:v?F.createElement("span",{className:"block max-w-64 whitespace-normal break-words"},v):void 0,'
+            'className:"min-w-[120px]",onClick:()=>{k(!1);B()}},'
+        )
+        old_v2403_gallery = (
+            'q&&F.createElement(TK,{"data-testid":"chat-composer-context-gallery",disabled:x,'
+            'icon:F.createElement(Px,{name:"image",size:14,className:"h-3.5 w-3.5 shrink-0 text-secondary-foreground"}),'
+            'description:v?F.createElement("span",{className:"block max-w-64 whitespace-normal break-words"},v):void 0,'
+            'className:"min-w-[120px]",'
+            'onClick:()=>{k(!1);var _el=C.current;if(_el){var _prev=_el.getAttribute("accept");_el.setAttribute("accept","image/*,video/*");B();setTimeout(()=>{if(_prev!=null)_el.setAttribute("accept",_prev);else _el.removeAttribute("accept")},800)}else B()}},'
+            'F.createElement("span",{className:"truncate"},"Gallery")),'
+        )
 
-    files_target = (
-        'q&&F.createElement(TK,{"data-testid":"chat-composer-context-files",disabled:x,'
-        'icon:F.createElement(Px,{name:"attach_file",size:14,className:"h-3.5 w-3.5 shrink-0 text-secondary-foreground"}),\n'
-        'description:v?F.createElement("span",{className:"block max-w-64 whitespace-normal break-words"},v):void 0,'
-        'className:"min-w-[120px]",onClick:()=>{k(!1);B()}},'
-    )
-    old_v2403_gallery = (
-        'q&&F.createElement(TK,{"data-testid":"chat-composer-context-gallery",disabled:x,'
-        'icon:F.createElement(Px,{name:"image",size:14,className:"h-3.5 w-3.5 shrink-0 text-secondary-foreground"}),'
-        'description:v?F.createElement("span",{className:"block max-w-64 whitespace-normal break-words"},v):void 0,'
-        'className:"min-w-[120px]",'
-        'onClick:()=>{k(!1);var _el=C.current;if(_el){var _prev=_el.getAttribute("accept");_el.setAttribute("accept","image/*,video/*");B();setTimeout(()=>{if(_prev!=null)_el.setAttribute("accept",_prev);else _el.removeAttribute("accept")},800)}else B()}},'
-        'F.createElement("span",{className:"truncate"},"Gallery")),'
-    )
+        desc_expr = 'description:v?F.createElement("span",{className:"block max-w-64 whitespace-normal break-words"},v):void 0,'
+        gallery_item = (
+            'q&&F.createElement(TK,{"data-testid":"chat-composer-context-gallery","data-agy-attachment":"gallery",disabled:x,'
+            'icon:F.createElement(Px,{name:"photo_library",size:14,className:"h-3.5 w-3.5 shrink-0 text-secondary-foreground"}),'
+            + desc_expr +
+            'className:"min-w-[120px]",'
+            'onClick:()=>{k(!1);try{window.Android&&window.Android.setNextFileChooserMode&&window.Android.setNextFileChooserMode("gallery")}catch(_e){}var _el=C.current;if(_el){var _prev=_el.getAttribute("accept");_el.setAttribute("accept","image/*,video/*");B();setTimeout(()=>{if(_prev!=null)_el.setAttribute("accept",_prev);else _el.removeAttribute("accept")},800)}else B()}},'
+            'F.createElement("span",{className:"truncate"},"Gallery")),'
+        )
+        camera_item = (
+            'q&&F.createElement(TK,{"data-testid":"chat-composer-context-camera","data-agy-attachment":"camera",disabled:x,'
+            'icon:F.createElement(Px,{name:"photo_camera",size:14,className:"h-3.5 w-3.5 shrink-0 text-secondary-foreground"}),'
+            + desc_expr +
+            'className:"min-w-[120px]",'
+            'onClick:()=>{k(!1);try{window.Android&&window.Android.setNextFileChooserMode&&window.Android.setNextFileChooserMode("camera")}catch(_e){}var _el=C.current;if(_el){var _prev=_el.getAttribute("accept");_el.setAttribute("accept","image/*");B();setTimeout(()=>{if(_prev!=null)_el.setAttribute("accept",_prev);else _el.removeAttribute("accept")},800)}else B()}},'
+            'F.createElement("span",{className:"truncate"},"Take photo")),'
+        )
+        clipboard_item = (
+            'q&&F.createElement(TK,{"data-testid":"chat-composer-context-clipboard","data-agy-attachment":"clipboard",disabled:x,'
+            'icon:F.createElement(Px,{name:"content_paste",size:14,className:"h-3.5 w-3.5 shrink-0 text-secondary-foreground"}),'
+            + desc_expr +
+            'className:"min-w-[120px]",'
+            'onClick:()=>{k(!1);try{window.Android&&window.Android.setNextFileChooserMode&&window.Android.setNextFileChooserMode("clipboard")}catch(_e){}B()}},'
+            'F.createElement("span",{className:"truncate"},"Paste image")),'
+        )
+        files_upgraded = (
+            'q&&F.createElement(TK,{"data-testid":"chat-composer-context-files","data-agy-attachment":"files",disabled:x,'
+            'icon:F.createElement(Px,{name:"attach_file",size:14,className:"h-3.5 w-3.5 shrink-0 text-secondary-foreground"}),\n'
+            + desc_expr +
+            'className:"min-w-[120px]",onClick:()=>{k(!1);try{window.Android&&window.Android.setNextFileChooserMode&&window.Android.setNextFileChooserMode("files")}catch(_e){}B()}},'
+        )
 
-    desc_expr = 'description:v?F.createElement("span",{className:"block max-w-64 whitespace-normal break-words"},v):void 0,'
-    gallery_item = (
-        'q&&F.createElement(TK,{"data-testid":"chat-composer-context-gallery","data-agy-attachment":"gallery",disabled:x,'
-        'icon:F.createElement(Px,{name:"photo_library",size:14,className:"h-3.5 w-3.5 shrink-0 text-secondary-foreground"}),'
-        + desc_expr +
-        'className:"min-w-[120px]",'
-        'onClick:()=>{k(!1);try{window.Android&&window.Android.setNextFileChooserMode&&window.Android.setNextFileChooserMode("gallery")}catch(_e){}var _el=C.current;if(_el){var _prev=_el.getAttribute("accept");_el.setAttribute("accept","image/*,video/*");B();setTimeout(()=>{if(_prev!=null)_el.setAttribute("accept",_prev);else _el.removeAttribute("accept")},800)}else B()}},'
-        'F.createElement("span",{className:"truncate"},"Gallery")),'
-    )
-    camera_item = (
-        'q&&F.createElement(TK,{"data-testid":"chat-composer-context-camera","data-agy-attachment":"camera",disabled:x,'
-        'icon:F.createElement(Px,{name:"photo_camera",size:14,className:"h-3.5 w-3.5 shrink-0 text-secondary-foreground"}),'
-        + desc_expr +
-        'className:"min-w-[120px]",'
-        'onClick:()=>{k(!1);try{window.Android&&window.Android.setNextFileChooserMode&&window.Android.setNextFileChooserMode("camera")}catch(_e){}var _el=C.current;if(_el){var _prev=_el.getAttribute("accept");_el.setAttribute("accept","image/*");B();setTimeout(()=>{if(_prev!=null)_el.setAttribute("accept",_prev);else _el.removeAttribute("accept")},800)}else B()}},'
-        'F.createElement("span",{className:"truncate"},"Take photo")),'
-    )
-    clipboard_item = (
-        'q&&F.createElement(TK,{"data-testid":"chat-composer-context-clipboard","data-agy-attachment":"clipboard",disabled:x,'
-        'icon:F.createElement(Px,{name:"content_paste",size:14,className:"h-3.5 w-3.5 shrink-0 text-secondary-foreground"}),'
-        + desc_expr +
-        'className:"min-w-[120px]",'
-        'onClick:()=>{k(!1);try{window.Android&&window.Android.setNextFileChooserMode&&window.Android.setNextFileChooserMode("clipboard")}catch(_e){}B()}},'
-        'F.createElement("span",{className:"truncate"},"Paste image")),'
-    )
-    files_upgraded = (
-        'q&&F.createElement(TK,{"data-testid":"chat-composer-context-files","data-agy-attachment":"files",disabled:x,'
-        'icon:F.createElement(Px,{name:"attach_file",size:14,className:"h-3.5 w-3.5 shrink-0 text-secondary-foreground"}),\n'
-        + desc_expr +
-        'className:"min-w-[120px]",onClick:()=>{k(!1);try{window.Android&&window.Android.setNextFileChooserMode&&window.Android.setNextFileChooserMode("files")}catch(_e){}B()}},'
-    )
+        replacement = gallery_item + camera_item + clipboard_item + files_upgraded
+        if old_v2403_gallery + files_target in content:
+            content = must_replace(content, old_v2403_gallery + files_target, replacement, "composer_context_attachments_upgrade")
+        else:
+            content = must_replace(content, files_target, replacement, "composer_context_attachments")
 
-    replacement = gallery_item + camera_item + clipboard_item + files_upgraded
-    if old_v2403_gallery + files_target in content:
-        return must_replace(content, old_v2403_gallery + files_target, replacement, "composer_context_attachments_upgrade")
-    return must_replace(content, files_target, replacement, "composer_context_attachments")
+    # Primary chat composer "+" menu (aTd / gb items array)
+    if 'label:"Take photo",onClick:()=>{try{window.Android' not in content:
+        primary_files = (
+            'eb.push({icon:bb=>F.createElement(Px,{name:"attach_file",size:bb.width?Number(bb.width):14,className:bb.className}),'
+            'label:"Files",onClick:()=>{va()}});'
+        )
+        primary_replacement = (
+            'eb.push({icon:bb=>F.createElement(Px,{name:"photo_library",size:bb.width?Number(bb.width):14,className:bb.className}),'
+            'label:"Gallery",onClick:()=>{try{window.Android&&window.Android.setNextFileChooserMode&&window.Android.setNextFileChooserMode("gallery")}catch(_e){}var _el=Da.current;if(_el){var _prev=_el.getAttribute("accept");_el.setAttribute("accept","image/*,video/*");va();setTimeout(()=>{if(_prev!=null)_el.setAttribute("accept",_prev);else _el.removeAttribute("accept")},800)}else va()}});'
+            'eb.push({icon:bb=>F.createElement(Px,{name:"photo_camera",size:bb.width?Number(bb.width):14,className:bb.className}),'
+            'label:"Take photo",onClick:()=>{try{window.Android&&window.Android.setNextFileChooserMode&&window.Android.setNextFileChooserMode("camera")}catch(_e){}var _el=Da.current;if(_el){var _prev=_el.getAttribute("accept");_el.setAttribute("accept","image/*");va();setTimeout(()=>{if(_prev!=null)_el.setAttribute("accept",_prev);else _el.removeAttribute("accept")},800)}else va()}});'
+            'eb.push({icon:bb=>F.createElement(Px,{name:"content_paste",size:bb.width?Number(bb.width):14,className:bb.className}),'
+            'label:"Paste image",onClick:()=>{try{window.Android&&window.Android.setNextFileChooserMode&&window.Android.setNextFileChooserMode("clipboard")}catch(_e){}va()}});'
+            'eb.push({icon:bb=>F.createElement(Px,{name:"attach_file",size:bb.width?Number(bb.width):14,className:bb.className}),'
+            'label:"Files",onClick:()=>{try{window.Android&&window.Android.setNextFileChooserMode&&window.Android.setNextFileChooserMode("files")}catch(_e){}va()}});'
+        )
+        content = must_replace(content, primary_files, primary_replacement, "primary_composer_context_attachments")
+
+    return content
 
 
 def patch_main(file_path):
@@ -258,8 +277,8 @@ def patch_main(file_path):
         and "window.Android.openUrl" in content
         and "if(b?.error){g(!1);return}" in content
     ):
-        if '"data-agy-attachment":"clipboard"' in content:
-            print("[web-patch-2.40.0] main.js already patched (v2.40.4 Android UI + Application Tab + Smart Marketplace V3 + RootEB + OAuth/PDF + Attachments)")
+        if '"data-agy-attachment":"clipboard"' in content and 'label:"Take photo",onClick:()=>{try{window.Android' in content:
+            print("[web-patch-2.40.0] main.js already patched (v2.40.5 Android UI + Application Tab + Smart Marketplace V3 + RootEB + OAuth/PDF + Primary & Secondary Attachments)")
             return True
         content = apply_composer_gallery_patch(content)
         with open(file_path, "w", encoding="utf-8", newline="\n") as f:
