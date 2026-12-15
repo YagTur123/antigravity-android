@@ -17,6 +17,7 @@ installKeyboard(global, doc);
 installTabletUi(global, doc);
 installTabletDock(global, doc);
 installAndroidSettings(global, doc);
+installGalleryPicker(global, doc);
 
 global.__agWebOptimizations = {
   installed: true,

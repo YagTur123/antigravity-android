@@ -538,4 +538,40 @@ public final class AndroidBridge {
             com.agy.core.CoreServerService.notifyPowerStateChanged();
         }
     }
+
+    @JavascriptInterface
+    public void confirmGallerySelectionAuth(String authToken, long requestId, String jsonSelection) {
+        if (!isAuthorized(authToken)) return;
+        ui.confirmGallerySelection(requestId, jsonSelection);
+    }
+
+    @JavascriptInterface
+    public void cancelGallerySelectionAuth(String authToken, long requestId) {
+        if (!isAuthorized(authToken)) return;
+        ui.cancelGallerySelection(requestId);
+    }
+
+    @JavascriptInterface
+    public void openSystemFileChooserAuth(String authToken, long requestId) {
+        if (!isAuthorized(authToken)) return;
+        ui.openSystemFileChooser(requestId);
+    }
+
+    @JavascriptInterface
+    public void openSystemPhotoPickerAuth(String authToken, long requestId) {
+        if (!isAuthorized(authToken)) return;
+        ui.openSystemPhotoPicker(requestId);
+    }
+
+    @JavascriptInterface
+    public void requestGalleryPermissionAuth(String authToken) {
+        if (!isAuthorized(authToken)) return;
+        ui.requestGalleryPermission();
+    }
+
+    @JavascriptInterface
+    public void setNextFileChooserModeAuth(String authToken, String mode) {
+        if (!isAuthorized(authToken)) return;
+        ui.setNextFileChooserMode(mode);
+    }
 }

@@ -39,6 +39,7 @@ src/patches/web_optimizations/keyboard.js
 src/patches/web_optimizations/tablet_ui.js
 src/patches/web_optimizations/tablet_dock.js
 src/patches/web_optimizations/android_settings.js
+src/patches/web_optimizations/gallery_picker.js
 src/patches/web_optimizations/public-api.js
 
 bundle iife patches/touch_model_menu.js

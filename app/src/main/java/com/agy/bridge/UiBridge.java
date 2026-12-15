@@ -162,4 +162,46 @@ public final class UiBridge {
             host.runOnUiThread(() -> host.switchUiMode(mode));
         }
     }
+
+    public void confirmGallerySelection(final long requestId, final String jsonSelection) {
+        final MainActivity host = this.activity;
+        if (host != null) {
+            host.runOnUiThread(() -> host.confirmGallerySelection(requestId, jsonSelection));
+        }
+    }
+
+    public void cancelGallerySelection(final long requestId) {
+        final MainActivity host = this.activity;
+        if (host != null) {
+            host.runOnUiThread(() -> host.cancelGallerySelection(requestId));
+        }
+    }
+
+    public void openSystemFileChooser(final long requestId) {
+        final MainActivity host = this.activity;
+        if (host != null) {
+            host.runOnUiThread(() -> host.openSystemFileChooser(requestId));
+        }
+    }
+
+    public void openSystemPhotoPicker(final long requestId) {
+        final MainActivity host = this.activity;
+        if (host != null) {
+            host.runOnUiThread(() -> host.openSystemPhotoPicker(requestId));
+        }
+    }
+
+    public void requestGalleryPermission() {
+        final MainActivity host = this.activity;
+        if (host != null) {
+            host.runOnUiThread(host::requestGalleryPermission);
+        }
+    }
+
+    public void setNextFileChooserMode(final String mode) {
+        final MainActivity host = this.activity;
+        if (host != null) {
+            host.setNextFileChooserMode(mode);
+        }
+    }
 }

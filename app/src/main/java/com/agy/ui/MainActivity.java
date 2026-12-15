@@ -64,7 +64,7 @@ public class MainActivity extends Activity
 
     public static volatile MainActivity activeActivity;
 
-    private ValueCallback<Uri[]> filePathCallback;
+    private FileChooserCoordinator fileChooserCoordinator;
     private android.webkit.PermissionRequest pendingWebPermissionRequest;
     private String pendingMicJsCallbackId;
     private boolean startupAudioPermissionRequested = false;
@@ -451,12 +451,8 @@ public class MainActivity extends Activity
             CoreRuntimeState.uiInForeground = false;
             com.agy.core.CoreServerService.notifyPowerStateChanged();
         }
-        if (filePathCallback != null) {
-            try {
-                filePathCallback.onReceiveValue(null);
-            } catch (Throwable ignored) {
-            }
-            filePathCallback = null;
+        if (fileChooserCoordinator != null) {
+            fileChooserCoordinator.cancelActiveChooser();
         }
         if (pendingWebPermissionRequest != null) {
             try {
@@ -520,6 +516,7 @@ public class MainActivity extends Activity
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
+        com.agy.util.GalleryThumbnailCache.onTrimMemory(level);
         AppLifecycle.trimMemory(level, handler, webViewHost);
     }
 
@@ -590,6 +587,9 @@ public class MainActivity extends Activity
             setFullscreen(true);
         }
         syncForegroundNotificationIfPermitted();
+        if (fileChooserCoordinator != null) {
+            fileChooserCoordinator.onActivityResume();
+        }
         handler.postDelayed(this::requestStartupRuntimePermissionsIfNeeded, 700);
     }
 
@@ -759,136 +759,51 @@ public class MainActivity extends Activity
         }
     }
 
+    private FileChooserCoordinator getFileChooserCoordinator() {
+        if (fileChooserCoordinator == null) {
+            fileChooserCoordinator = new FileChooserCoordinator(this);
+        }
+        return fileChooserCoordinator;
+    }
+
+    public void setNextFileChooserMode(String mode) {
+        getFileChooserCoordinator().setNextFileChooserMode(mode);
+    }
+
+    public void confirmGallerySelection(long requestId, String jsonSelection) {
+        getFileChooserCoordinator().confirmGallerySelection(requestId, jsonSelection);
+    }
+
+    public void cancelGallerySelection(long requestId) {
+        getFileChooserCoordinator().cancelGallerySelection(requestId);
+    }
+
+    public void openSystemFileChooser(long requestId) {
+        getFileChooserCoordinator().openSystemFileChooser(requestId);
+    }
+
+    public void openSystemPhotoPicker(long requestId) {
+        getFileChooserCoordinator().openSystemPhotoPicker(requestId);
+    }
+
+    public void requestGalleryPermission() {
+        getFileChooserCoordinator().requestGalleryPermission();
+    }
+
+    public void onMainFrameNavigationStarted() {
+        if (fileChooserCoordinator != null) {
+            runOnUiThread(() -> {
+                if (fileChooserCoordinator != null) {
+                    fileChooserCoordinator.cancelActiveChooser();
+                }
+            });
+        }
+    }
+
     @Override
     public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> callback,
                                       WebChromeClient.FileChooserParams fileChooserParams) {
-        if (filePathCallback != null) {
-            filePathCallback.onReceiveValue(null);
-            filePathCallback = null;
-        }
-        this.filePathCallback = callback;
-
-        boolean allowMultiple = fileChooserParams != null
-                && fileChooserParams.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE;
-
-        // Detect media-only accept types (e.g. "image/*,video/*" from the + -> Gallery item)
-        List<String> validMimes = new ArrayList<>();
-        boolean hasMediaType = false;
-        boolean hasNonMediaType = false;
-        if (fileChooserParams != null) {
-            String[] acceptTypes = fileChooserParams.getAcceptTypes();
-            if (acceptTypes != null) {
-                for (String raw : acceptTypes) {
-                    if (raw == null) continue;
-                    for (String part : raw.split(",")) {
-                        String t = part.trim().toLowerCase(java.util.Locale.ROOT);
-                        if (t.isEmpty()) continue;
-                        if (t.contains("/")) {
-                            validMimes.add(t);
-                            if (t.startsWith("image/") || t.startsWith("video/")) {
-                                hasMediaType = true;
-                            } else {
-                                hasNonMediaType = true;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        boolean mediaOnly = hasMediaType && !hasNonMediaType;
-
-        Intent galleryIntent = new Intent(
-                Intent.ACTION_PICK,
-                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
-        galleryIntent.setType("image/*");
-        galleryIntent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
-        if (allowMultiple) {
-            galleryIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-        }
-
-        // 1. Direct Gallery launch when user tapped + -> Gallery (media-only accept)
-        if (mediaOnly) {
-            try {
-                if (galleryIntent.resolveActivity(getPackageManager()) != null) {
-                    startActivityForResult(galleryIntent, REQUEST_FILE_CHOOSER);
-                    return true;
-                }
-            } catch (Throwable t) {
-                Log.w(TAG, "Direct gallery ACTION_PICK failed: " + t.getMessage());
-            }
-            try {
-                Intent mediaGet = new Intent(Intent.ACTION_GET_CONTENT);
-                mediaGet.addCategory(Intent.CATEGORY_OPENABLE);
-                mediaGet.setType("image/*");
-                mediaGet.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
-                if (allowMultiple) {
-                    mediaGet.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                }
-                startActivityForResult(
-                        Intent.createChooser(mediaGet, "Select Media"), REQUEST_FILE_CHOOSER);
-                return true;
-            } catch (Throwable t) {
-                Log.w(TAG, "Media GET_CONTENT failed: " + t.getMessage());
-            }
-        }
-
-        Intent chooserIntent = null;
-
-        // 2. Standard intent built by Chromium WebChromeClient + Gallery as initial chooser option
-        if (fileChooserParams != null) {
-            try {
-                Intent defaultIntent = fileChooserParams.createIntent();
-                if (defaultIntent != null) {
-                    chooserIntent = Intent.createChooser(defaultIntent, "Select Media / Files");
-                    if (galleryIntent.resolveActivity(getPackageManager()) != null) {
-                        chooserIntent.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{galleryIntent});
-                    }
-                }
-            } catch (Throwable t) {
-                Log.w(TAG, "fileChooserParams.createIntent failed: " + t.getMessage());
-            }
-        }
-
-        // 3. Fallback to universal ACTION_GET_CONTENT chooser (supports Gallery, Photos, Files)
-        if (chooserIntent == null) {
-            Intent contentIntent = new Intent(Intent.ACTION_GET_CONTENT);
-            contentIntent.addCategory(Intent.CATEGORY_OPENABLE);
-            contentIntent.setType("*/*");
-            if (!validMimes.isEmpty()) {
-                contentIntent.putExtra(Intent.EXTRA_MIME_TYPES, validMimes.toArray(new String[0]));
-            }
-            if (allowMultiple) {
-                contentIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-            }
-            chooserIntent = Intent.createChooser(contentIntent, "Select Media / Files");
-            if (galleryIntent.resolveActivity(getPackageManager()) != null) {
-                chooserIntent.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{galleryIntent});
-            }
-        }
-
-        try {
-            startActivityForResult(chooserIntent, REQUEST_FILE_CHOOSER);
-            return true;
-        } catch (Throwable e) {
-            Log.w(TAG, "Chooser failed, fallback to plain GET_CONTENT: " + e.getMessage());
-            try {
-                Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
-                fallback.addCategory(Intent.CATEGORY_OPENABLE);
-                fallback.setType("*/*");
-                if (allowMultiple) {
-                    fallback.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                }
-                startActivityForResult(fallback, REQUEST_FILE_CHOOSER);
-                return true;
-            } catch (Throwable ex) {
-                Log.e(TAG, "Cannot launch file chooser: " + ex.getMessage());
-                if (filePathCallback != null) {
-                    filePathCallback.onReceiveValue(null);
-                    filePathCallback = null;
-                }
-                return false;
-            }
-        }
+        return getFileChooserCoordinator().onShowFileChooser(webView, callback, fileChooserParams);
     }
 
     public void launchDirectoryPicker() {
@@ -1167,48 +1082,8 @@ public class MainActivity extends Activity
             }
             return;
         }
-        if (requestCode == REQUEST_FILE_CHOOSER) {
-            if (filePathCallback != null) {
-                Uri[] results = null;
-                try {
-                    results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
-                } catch (Throwable t) {
-                    Log.w(TAG, "parseResult error: " + t.getMessage());
-                }
-                if (results == null && resultCode == RESULT_OK && data != null) {
-                    ClipData clipData = data.getClipData();
-                    if (clipData != null && clipData.getItemCount() > 0) {
-                        results = new Uri[clipData.getItemCount()];
-                        for (int i = 0; i < clipData.getItemCount(); i++) {
-                            results[i] = clipData.getItemAt(i).getUri();
-                        }
-                    } else if (data.getData() != null) {
-                        results = new Uri[]{data.getData()};
-                    } else if (data.getDataString() != null) {
-                        results = new Uri[]{Uri.parse(data.getDataString())};
-                    }
-                }
-                Uri[] filtered = null;
-                if (results != null) {
-                    List<Uri> validUris = new ArrayList<>();
-                    for (Uri uri : results) {
-                        if (isContentUri(uri)) {
-                            validUris.add(uri);
-                            try {
-                                grantUriPermission(getPackageName(), uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                            } catch (Throwable ignored) {}
-                            try {
-                                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                            } catch (Throwable ignored) {}
-                        }
-                    }
-                    if (!validUris.isEmpty()) {
-                        filtered = validUris.toArray(new Uri[0]);
-                    }
-                }
-                filePathCallback.onReceiveValue(filtered);
-                filePathCallback = null;
-            }
+        if (fileChooserCoordinator != null
+                && fileChooserCoordinator.handleActivityResult(requestCode, resultCode, data)) {
             return;
         }
         if (requestCode == REQUEST_BACKUP_EXPORT) {
@@ -1337,6 +1212,10 @@ public class MainActivity extends Activity
             if (cbId != null) {
                 resolveMicJsCallback(cbId, granted ? "granted" : "denied");
             }
+            return;
+        }
+        if (fileChooserCoordinator != null
+                && fileChooserCoordinator.handlePermissionResult(requestCode, permissions, grantResults)) {
             return;
         }
         if (requestCode == com.agy.ui.download.FileDownloader.REQUEST_STORAGE_DOWNLOAD) {

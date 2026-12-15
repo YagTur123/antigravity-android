@@ -137,6 +137,9 @@ public final class AgyWebViewClient extends WebViewClient {
      */
     @Override
     public void onPageStarted(WebView v, String url, Bitmap favicon) {
+        if (com.agy.ui.MainActivity.activeActivity != null) {
+            com.agy.ui.MainActivity.activeActivity.onMainFrameNavigationStarted();
+        }
         if (url != null && !url.isEmpty()) {
             try {
                 Uri uri = Uri.parse(url);

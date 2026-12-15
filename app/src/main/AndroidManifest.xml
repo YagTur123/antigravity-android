@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.agy"
-    android:versionCode="61"
-    android:versionName="2.40.3">
+    android:versionCode="62"
+    android:versionName="2.40.4">
 
     <!-- targetSdk 28 is REQUIRED: Android 10+ (W^X) only allows exec of a binary
          from the app data dir when the app targets API <= 28. The core + glibc
@@ -31,6 +31,12 @@
         <intent>
             <action android:name="android.intent.action.OPEN_DOCUMENT" />
             <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <intent>
+            <action android:name="android.provider.action.PICK_IMAGES" />
         </intent>
         <intent>
             <action android:name="rikka.shizuku.intent.action.REQUEST_BINDER" />
@@ -152,6 +158,12 @@
         <provider
             android:name="com.agy.update.UpdateApkProvider"
             android:authorities="com.agy.updateprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <provider
+            android:name="com.agy.provider.AttachmentFileProvider"
+            android:authorities="com.agy.attachments"
             android:exported="false"
             android:grantUriPermissions="true" />
 
